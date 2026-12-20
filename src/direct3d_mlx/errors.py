@@ -1,0 +1,19 @@
+"""Exception hierarchy for direct3d_mlx."""
+
+from __future__ import annotations
+
+
+class Direct3DError(Exception):
+    """Base for every error this package raises."""
+
+
+class EmptyVolumeError(Direct3DError):
+    """The coarse mesh produced no occupied patches, or the SDF has no surface crossing."""
+
+
+class TokenBudgetError(Direct3DError):
+    """The coarse mesh needs more sparse tokens than max_tokens allows at this resolution."""
+
+
+class WeightMismatchError(Direct3DError):
+    """A checkpoint's tensor names or shapes do not match the configured model."""

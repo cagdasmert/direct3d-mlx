@@ -1,0 +1,54 @@
+[project]
+name = "direct3d-mlx"
+version = "0.1.0"
+description = "MLX port of Direct3D-V3 (latent-free sparse-voxel DiT mesh refiner) for Apple silicon"
+authors = [
+    { name = "cagdasmert", email = "2781133+cagdasmert@users.noreply.github.com" }
+]
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "mlx>=0.29",
+    "numpy>=2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
+# Mac-only torch reference harness (reference/); never a runtime dependency of the package.
+reference = [
+    "torch>=2.8",
+    "torchvision>=0.23",
+    "transformers==5.19.0",  # upstream pin; image_encoder.py uses internals renamed later
+    "huggingface-hub>=1.0",
+    "safetensors",
+    "trimesh",
+    "scikit-image",
+    "pyfqmr",
+    "opencv-python-headless>=4.8",  # VecShape reads images with cv2
+    "pillow",
+    "tqdm",
+]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["reference/upstream"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "RET", "ARG"]
+
+[tool.ruff.lint.per-file-ignores]
+# Shims and hooks must accept the exact signatures of the libraries they stand in for.
+"reference/**" = ["ARG"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+[tool.pytest.ini_options]
+addopts = "-m 'not slow' -q"
+markers = ["slow: needs weights, reference dumps, network, or GPU"]
+testpaths = ["tests"]

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+reference/out/
+*.npz
+*.safetensors
+*.glb
+*.obj
+reference/third_party/*
+!reference/third_party/README.md

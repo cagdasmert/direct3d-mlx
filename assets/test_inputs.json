@@ -1,0 +1,169 @@
+{
+  "repo": "wushuang98/Direct3D-V3",
+  "revision": "eb07ea6f671a7424d365b41ca0119cb981c158b3",
+  "licence": "MIT (repository)",
+  "seed": 2026,
+  "selection": "12 images used as examples in the authors' Space, plus ids 0,10,20,30,50,60,80,90 (every tenth, minus 40 and 70) to reach 20. Non-Space inputs without real transparency (<5% of pixels with alpha < 128) were replaced by the nearest unused id that has it: reference runs take RGBA cutouts and no background-removal model runs. Space examples 10, 88 and 89 are kept although their alpha is fully opaque: they sit on plain white backgrounds and VecShape handles them.",
+  "inputs": [
+    {
+      "id": 2,
+      "rgb": "2.webp",
+      "rgb_sha256": "a8d419ac16852b73fbc7b92c6857ba5d4be2f2dd8056bf44af707e6af4d62207",
+      "normal": "2_normal.png",
+      "normal_sha256": "a59b75ca4448f2cea0497c3739d5e09d422cbb2d91143cdfd751f0eb97dc95fb",
+      "source": "space-example"
+    },
+    {
+      "id": 6,
+      "rgb": "6.png",
+      "rgb_sha256": "63b7804e03f32b9d3aa65c000e6ff04066a4bd5152ca7dee06d27ac723059507",
+      "normal": "6_normal.png",
+      "normal_sha256": "f4f7136f7449f009de29db7479fb55438c40d67aa403e9dbc1a9a565d6142de5",
+      "source": "space-example"
+    },
+    {
+      "id": 11,
+      "rgb": "11.webp",
+      "rgb_sha256": "7a8dbf4af05a60591cb157bcbb19c58c05c1d5622aaecddaf5aaabf292e89ea0",
+      "normal": "11_normal.png",
+      "normal_sha256": "c0b920548fc8e81a09a4d9aca931fd45cb71961e8964dc782a628f7557ad7d6b",
+      "source": "space-example"
+    },
+    {
+      "id": 16,
+      "rgb": "16.png",
+      "rgb_sha256": "5546b5268a51f20dc15eaba836ba09954ec98fb347f5c0b4baefccac0f596757",
+      "normal": "16_normal.png",
+      "normal_sha256": "93c55cd7a402a7ee051dd4b43608a7698ee936b482e112bc365ca126f1e79d4f",
+      "source": "space-example"
+    },
+    {
+      "id": 41,
+      "rgb": "41.png",
+      "rgb_sha256": "759b03292ae4f0a28a8f3a664e691434fd69a3a3c532be0bb42f2ae8657313fa",
+      "normal": "41_normal.png",
+      "normal_sha256": "e1f0f30d6bfa470795492de25f1fd21743df71a6cae31c489d55cacb542ff65a",
+      "source": "space-example"
+    },
+    {
+      "id": 44,
+      "rgb": "44.png",
+      "rgb_sha256": "0ea4f9a98b1a3a75dedc54e1bb5138a869f4a8778e7e0657823a92fa2cfbd3e5",
+      "normal": "44_normal.png",
+      "normal_sha256": "18dfb735165255fc6198bdc3230740e9401409584057e239d37e58103f539f6e",
+      "source": "space-example"
+    },
+    {
+      "id": 88,
+      "rgb": "88.png",
+      "rgb_sha256": "ced4288b25868d8417d3b65f96b5a2ea8c211b2849852236d7f2364e30b12082",
+      "normal": "88_normal.png",
+      "normal_sha256": "015c94a4d0feba9270cfd6d96b6ade1109911533694bbf6c2231507f34fee536",
+      "source": "space-example"
+    },
+    {
+      "id": 89,
+      "rgb": "89.png",
+      "rgb_sha256": "5ce02ff5b2ff9630abf321a47142536bb79dfc4fd631b2bb5a781ad196830a0c",
+      "normal": "89_normal.png",
+      "normal_sha256": "43f11d99ba7e5fd1daac43600692f442bbc5bfd4c127df385ee8a833a11444da",
+      "source": "space-example"
+    },
+    {
+      "id": 0,
+      "rgb": "0.png",
+      "rgb_sha256": "e0eee3137fd9c71d009f98ba0d00eb43a05547d76f7ae11726de59a91e1b86b5",
+      "normal": "0_normal.png",
+      "normal_sha256": "396c45ca4245672e3cb0e295abaf7c6b6a0883830a8b98996d0b2999eb344ad0",
+      "source": "spread"
+    },
+    {
+      "id": 10,
+      "rgb": "10.png",
+      "rgb_sha256": "a5a0452ea74d35a008a91b86b0a0e964ea6f1e8aa7224f7afab5204be20f6607",
+      "normal": "10_normal.png",
+      "normal_sha256": "cb16443024e4c0f1a534ad4dc40327b04ec2d83298ed8cd87a95a84d7481e4a9",
+      "source": "spread"
+    },
+    {
+      "id": 20,
+      "rgb": "20.png",
+      "rgb_sha256": "907cacfd8e66fd8424389e6560e66ecdd98544f31076ad1e0c9b6434a47a9747",
+      "normal": "20_normal.png",
+      "normal_sha256": "b0e8fe42ae2d125589ab54c6f96d01e05d3b39ba5d6e3faa79c698da3ab8ea14",
+      "source": "spread"
+    },
+    {
+      "id": 30,
+      "rgb": "30.png",
+      "rgb_sha256": "ff910bc20816d8a55ff08635a0228abbe821f8cd8359c86ef3f044a16cebe6f7",
+      "normal": "30_normal.png",
+      "normal_sha256": "84d7e19a5cd267f9406b64480238b17898600205bd9ecf098f8cc07dd8373dd2",
+      "source": "spread"
+    },
+    {
+      "id": 80,
+      "rgb": "80.webp",
+      "rgb_sha256": "3ecca47c60ecaabfb7f09e928de50b77156aa600",
+      "normal": "80_normal.png",
+      "normal_sha256": "d43e04aeb55b7d3784249c152d75bd5c2ac0f25a3f547b248176e78f30a92c53",
+      "source": "spread"
+    },
+    {
+      "id": 90,
+      "rgb": "90.png",
+      "rgb_sha256": "8926ec7c9f36a52e3bf1ca4e8cfc75d297da934fe7c0e8d7a73f0d35a5ef38ad",
+      "normal": "90_normal.png",
+      "normal_sha256": "aeefc300208bb07221254f9f85ef65c825e02c08c186cba79f4182790084ff38",
+      "source": "spread"
+    },
+    {
+      "id": 42,
+      "rgb": "42.webp",
+      "rgb_sha256": "6f669f15496ecc1f3ec9819b40c8ca46ce2c080f49eab342724f2872f5c9dcff",
+      "normal": "42_normal.png",
+      "normal_sha256": "a924e059bc31b54b3b47903453ed3d46237fb0a7d476fa0d2354c63e79cba227",
+      "source": "replaces 54 (no transparency)"
+    },
+    {
+      "id": 68,
+      "rgb": "68.webp",
+      "rgb_sha256": "e1317d8c11583db39baa641fe2f2215961e9f87f8b3fc5bd8ac3b13449d87412",
+      "normal": "68_normal.png",
+      "normal_sha256": "9abcbc1ae38fdd62211860cce72f77f25192175f725fe8486e7e6db711d0340c",
+      "source": "replaces 64 (no alpha)"
+    },
+    {
+      "id": 79,
+      "rgb": "79.png",
+      "rgb_sha256": "fdd82d60b7ec11e6d5699df29693d8ab538f9dab4b04e3f2abaa59ccd7b4709a",
+      "normal": "79_normal.png",
+      "normal_sha256": "6b0f37a4adba5af739fffb8c2a07c24bc47c1ad50576f21f2ea78e365ea075d1",
+      "source": "replaces 69 (no transparency)"
+    },
+    {
+      "id": 81,
+      "rgb": "81.png",
+      "rgb_sha256": "5793b52a21507a5cdd661f8d87681b303e420057a8c65aaa16e0560409a7a34e",
+      "normal": "81_normal.png",
+      "normal_sha256": "ccd75e6c5a35cb1e2bb1cc6a6ab86667a61382bf2c90cdab99185a2e3e80370f",
+      "source": "replaces 75 (no transparency)"
+    },
+    {
+      "id": 43,
+      "rgb": "43.png",
+      "rgb_sha256": "a2d01a03c15445e39ac477a9fb67db7f50acb2e4235a70944e979efd88dc4a82",
+      "normal": "43_normal.png",
+      "normal_sha256": "803228c7b2e0630aa534a753551a8b6f22b81cc74a737ffdbfa2a5b084c29a7d",
+      "source": "replaces 50 (no alpha)"
+    },
+    {
+      "id": 78,
+      "rgb": "78.webp",
+      "rgb_sha256": "814065a3d6d8bea04fbb9910cf4e96c76d97e66d1418fd50d4bb7753f31554ac",
+      "normal": "78_normal.png",
+      "normal_sha256": "017fa3ff9dc911faa226b02d2f658f39ff9d8709527b1989c5613eb00b41286c",
+      "source": "replaces 60 (no transparency)"
+    }
+  ]
+}
