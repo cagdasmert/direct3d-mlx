@@ -11,6 +11,7 @@ dependencies = [
     "mlx>=0.29",
     "numpy>=2.0",
     "pillow>=10",
+    "scikit-image>=0.24",  # marching-cubes case table (private module, as upstream)
 ]
 
 [build-system]

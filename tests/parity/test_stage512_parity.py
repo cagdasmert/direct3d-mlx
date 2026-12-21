@@ -103,3 +103,47 @@ def test_chain(ref: Any, stage: Any) -> None:
     )
     want = np.clip(ref["blocks/decoder"][..., 0], -1, 1)
     assert rel(sdf, want) < 10 * TOL
+
+
+def test_sampler_15_steps(ref: Any, stage: Any) -> None:
+    """All 15 steps at 512 with CFG, replaying the reference's torch noise, vs `stage512/sdf`."""
+    torch = pytest.importorskip("torch")
+    from direct3d_mlx.core.sampler import sample_x0
+    from direct3d_mlx.pipeline import load_stage_config
+
+    model, layout = stage
+    want = ref["stage512/sdf"]
+    gen = torch.Generator().manual_seed(2026 + 512)  # the dump's noise: seed + stage
+
+    def noise() -> Any:
+        while True:
+            yield mx.array(torch.randn(want.shape, generator=gen).numpy())
+
+    sampling = load_stage_config(_model_dir() / "shape_transformers_512").sampling  # type: ignore[operator]
+    got = np.array(
+        sample_x0(
+            lambda x, t, c: model(x, t, c, layout),
+            mx.array(ref["stage512/context"]),
+            noise(),
+            sampling=sampling,
+        )
+    )
+    err = np.abs(got - want)
+    sign_flips = np.mean(np.sign(got) != np.sign(want))
+    print(f"\nsampler: max {err.max():.2e} median {np.median(err):.1e} sign flips {sign_flips:.1e}")
+    assert np.median(err) < 1e-5 and sign_flips < 1e-4
+
+
+@pytest.mark.parametrize(("res", "threshold"), [("512", 0.1), ("1024", 0.0)])
+def test_marching_cubes(ref: Any, res: str, threshold: float) -> None:
+    from direct3d_mlx.core.marching import sparse_marching_cubes
+
+    v, f = sparse_marching_cubes(
+        ref[f"stage{res}/sdf"],
+        ref[f"stage{res}/coords"][:, 1:],
+        resolution=int(res),
+        patch_size=8,
+        threshold=threshold,
+    )
+    assert np.array_equal(f, ref[f"stage{res}/faces"])
+    assert np.abs(v - ref[f"stage{res}/vertices"]).max() < 1e-6

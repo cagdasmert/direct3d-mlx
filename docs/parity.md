@@ -34,3 +34,18 @@ The 1536 prep is bit-identical to upstream's `prepare_image`, and the bicubic re
 2e-6 of torch's (`tests/reference/test_dinov3_upstream.py`). Encoder time on the M4 Pro (GPU
 otherwise idle): 0.4 s at 512 and 1.8 s at 1024, against 0.8 s and 2.0 s for torch MPS in the
 reference runs. Peak 4.0 GB fp32.
+
+## M2: sampler and sparse marching cubes (input 2, fp32, 2026-12-21)
+
+**Sampler.** All 15 steps at 512 with CFG 4.0, replaying the reference's torch noise
+(`Generator().manual_seed(2026 + 512)`), against `stage512/sdf` (13,825 × 512 values): max
+error 1.8e-4, median 0, one sign flip in 7.1M values. `timesteps()` reproduces
+`torch.linspace` on CPU and MPS bit for bit (float32 step, fused multiply-add). Outside
+`cfg_interval` the sampler skips the unconditional call (3 of 30 calls at 15 steps). On a
+random tiny model, CFG ×4 amplifies a few rounding-sensitive values to ~1e-3 over 5 steps,
+whether or not that call is skipped. Without CFG they stay under 1e-4
+(`tests/reference/test_sampler_marching_upstream.py`).
+
+**Marching cubes plus hole filling**, on the reference SDFs: faces identical and vertices within
+1e-6 at 512 (threshold 0.1, 2.27M faces) and 1024 (threshold 0.0, 10.8M faces). numpy on the
+CPU takes 3.6 s at 512 and 16.3 s at 1024, against 5.2 s and 21.7 s for the torch MPS reference.

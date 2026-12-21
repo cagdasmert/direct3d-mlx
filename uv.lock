@@ -203,6 +203,7 @@ dependencies = [
     { name = "mlx" },
     { name = "numpy" },
     { name = "pillow" },
+    { name = "scikit-image" },
 ]
 
 [package.dev-dependencies]
@@ -230,6 +231,7 @@ requires-dist = [
     { name = "mlx", specifier = ">=0.29" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pillow", specifier = ">=10" },
+    { name = "scikit-image", specifier = ">=0.24" },
 ]
 
 [package.metadata.requires-dev]
