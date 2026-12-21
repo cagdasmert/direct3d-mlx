@@ -12,7 +12,13 @@ dependencies = [
     "numpy>=2.0",
     "pillow>=10",
     "scikit-image>=0.24",  # marching-cubes case table (private module, as upstream)
+    "trimesh>=4",
+    "pyfqmr>=0.2",
+    "huggingface-hub>=1.0",
 ]
+
+[project.scripts]
+direct3d-mlx = "direct3d_mlx.cli:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -52,6 +58,10 @@ strict = true
 
 # mlx.nn ships without complete type information: treat it as Any, and allow the model
 # modules to subclass nn.Module.
+[[tool.mypy.overrides]]
+module = ["pyfqmr"]
+ignore_missing_imports = true
+
 [[tool.mypy.overrides]]
 module = ["mlx.nn", "mlx.nn.*"]
 follow_imports = "skip"

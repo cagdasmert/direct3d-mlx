@@ -200,10 +200,13 @@ name = "direct3d-mlx"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "huggingface-hub" },
     { name = "mlx" },
     { name = "numpy" },
     { name = "pillow" },
+    { name = "pyfqmr" },
     { name = "scikit-image" },
+    { name = "trimesh" },
 ]
 
 [package.dev-dependencies]
@@ -228,10 +231,13 @@ reference = [
 
 [package.metadata]
 requires-dist = [
+    { name = "huggingface-hub", specifier = ">=1.0" },
     { name = "mlx", specifier = ">=0.29" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pillow", specifier = ">=10" },
+    { name = "pyfqmr", specifier = ">=0.2" },
     { name = "scikit-image", specifier = ">=0.24" },
+    { name = "trimesh", specifier = ">=4" },
 ]
 
 [package.metadata.requires-dev]

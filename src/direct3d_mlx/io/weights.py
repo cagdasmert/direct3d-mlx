@@ -16,6 +16,8 @@ from direct3d_mlx.errors import WeightMismatchError
 
 def read_safetensors(path: Path, *, dtype: mx.Dtype | None = None) -> dict[str, mx.array]:
     """All tensors of a `.safetensors` file, optionally cast to `dtype`."""
+    if not path.exists():
+        raise WeightMismatchError(f"{path}: missing")
     tensors = mx.load(str(path))
     if not isinstance(tensors, dict):
         raise WeightMismatchError(f"{path} is not a safetensors archive")

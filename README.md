@@ -1,8 +1,8 @@
 # direct3d-mlx
 
-MLX port of [Direct3D-V3](https://huggingface.co/wushuang98/Direct3D-V3) (MIT): it refines a coarse mesh plus an RGBA image into a detailed mesh on Apple silicon. **Status: M1, Mac reference harness built; the MLX model is not runnable yet.**
-How to run: not yet. The target is `python -m direct3d_mlx image.png --coarse coarse.obj -o mesh.glb`.
-Worth stealing: `core/voxelize.py` (the CUDA triangle→voxel SAT kernel in numpy, checked against brute force) and `core/holes.py` (boundary-loop hole filling). `docs/ops.md` lists every CUDA op and its replacement.
+MLX port of [Direct3D-V3](https://huggingface.co/wushuang98/Direct3D-V3) (MIT): it refines a coarse mesh plus an RGBA image into a detailed mesh on Apple silicon. **Status: M3, the full cascade runs; full-pipeline parity on the 20 test inputs is in progress (`docs/parity.md`).**
+How to run: `uv run python -m direct3d_mlx cutout.png --coarse coarse.obj -o mesh.glb` (`--resolution 512|1024|1536`, `--dtype fp16|bf16|fp32`, `--model-dir`/`--encoder-dir` for local snapshots, else the Hub).
+Worth stealing: `core/windows.py` (sparse shifted-window attention without flash-attn), `core/voxelize.py` (the CUDA triangle→voxel SAT kernel in numpy) and `core/marching.py` + `core/holes.py` (sparse marching cubes and hole filling). `docs/ops.md` lists every CUDA op and its replacement.
 
 Plan and PRD: `~/work/WS/hgf/I18-mlx-3d-port/S10-mlx-3d-port.md`. Decisions: `docs/decisions.md`. Test inputs: `assets/test_inputs.json` (20 RGBA images pinned to an upstream revision, not copied).
 

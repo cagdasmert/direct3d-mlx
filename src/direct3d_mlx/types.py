@@ -1,4 +1,4 @@
-"""Shared types. Depends on: stdlib only.
+"""Shared types. Depends on: stdlib, numpy.
 
 Field names mirror the upstream `shape_transformers_*/config.json` so a stage config
 parses with `StageConfig.from_dict(json.loads(...))` and nothing is renamed.
@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
+
+import numpy as np
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,3 +99,23 @@ class ViTConfig:
     def from_dict(cls, data: dict[str, Any]) -> ViTConfig:
         """Pick the known fields from a Hugging Face config, ignoring the rest."""
         return cls(**{name: data[name] for name in cls.__dataclass_fields__})
+
+
+@dataclass(frozen=True, slots=True)
+class StageResult:
+    """One cascade stage's mesh (before simplification) and where its time went."""
+
+    resolution: int
+    tokens: int
+    vertices: np.ndarray
+    faces: np.ndarray
+    seconds: dict[str, float]
+
+
+@dataclass(frozen=True, slots=True)
+class MeshResult:
+    """The final mesh, in the [-0.5, 0.5]³ frame of the last stage, and every stage's result."""
+
+    vertices: np.ndarray
+    faces: np.ndarray
+    stages: tuple[StageResult, ...]

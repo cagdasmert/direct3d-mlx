@@ -1,0 +1,161 @@
+"""M3 parity: run the MLX cascade on the reference inputs and compare meshes with the dumps.
+
+Replays each reference's noise (torch CPU `Generator(seed + stage)`, initial latents then one
+draw per step), so differences come from the port and its dtype alone. Per stage it compares
+the mesh before simplification with `stage{S}/vertices`, `stage{S}/faces`: Chamfer-L1 (mean of
+both directions' mean nearest distance) and F-score at 0.005, from area-weighted surface
+samples, in the shared [-0.5, 0.5]³ frame.
+
+Writes `<out>/<id>.npz` (meshes per stage) and `<out>/<id>.json` (metrics, timings, memory);
+skips ids whose JSON exists unless `--force`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import resource
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import mlx.core as mx
+import numpy as np
+import torch
+from scipy.spatial import cKDTree
+
+from direct3d_mlx.io.images import read_rgba
+from direct3d_mlx.io.meshio import read_mesh
+from direct3d_mlx.pipeline import generate, load_image_encoder
+
+ROOT = Path(__file__).resolve().parents[1]
+DTYPES = {"fp16": mx.float16, "bf16": mx.bfloat16, "fp32": mx.float32}
+
+
+def modelctl_path(repo: str) -> Path:
+    out = subprocess.run(["modelctl", "path", repo], capture_output=True, text=True, check=True)
+    return Path(out.stdout.strip())
+
+
+def torch_noise(seed: int):  # noqa: ANN201
+    def factory(stage: int, shape: tuple[int, ...]) -> Iterator[mx.array]:
+        gen = torch.Generator().manual_seed(seed + stage)
+        while True:
+            yield mx.array(torch.randn(shape, generator=gen, dtype=torch.float32).numpy())
+
+    return factory
+
+
+def surface_samples(v: np.ndarray, f: np.ndarray, n: int, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    tri = v[f].astype(np.float64)
+    area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    pick = rng.choice(len(f), size=n, p=area / area.sum())
+    u, w = rng.random((2, n))
+    flip = u + w > 1
+    u[flip], w[flip] = 1 - u[flip], 1 - w[flip]
+    t = tri[pick]
+    return t[:, 0] + u[:, None] * (t[:, 1] - t[:, 0]) + w[:, None] * (t[:, 2] - t[:, 0])
+
+
+def compare(
+    v: np.ndarray, f: np.ndarray, rv: np.ndarray, rf: np.ndarray, *, n: int, tau: float
+) -> dict[str, float]:
+    if len(f) == len(rf) and np.array_equal(f, rf) and np.allclose(v, rv, atol=1e-6):
+        return {"chamfer_l1": 0.0, "f_score": 1.0, "precision": 1.0, "recall": 1.0}
+    ours, ref = surface_samples(v, f, n, 0), surface_samples(rv, rf, n, 1)
+    d_ours = cKDTree(ref).query(ours, workers=-1)[0]
+    d_ref = cKDTree(ours).query(ref, workers=-1)[0]
+    p, r = float((d_ours < tau).mean()), float((d_ref < tau).mean())
+    return {
+        "chamfer_l1": float((d_ours.mean() + d_ref.mean()) / 2),
+        "f_score": 2 * p * r / (p + r) if p + r else 0.0,
+        "precision": p,
+        "recall": r,
+    }
+
+
+def run_one(name: str, args: argparse.Namespace, encoder: object, model_dir: Path) -> dict:
+    meta = json.loads((args.ref / f"{name}.json").read_text())
+    ref = np.load(args.ref / f"{name}.npz")
+    stages = tuple(int(s) for s in meta["stages"])
+    vertices, faces = read_mesh(ROOT / meta["coarse"])
+    t0 = time.perf_counter()
+    result = generate(
+        read_rgba(Path(meta["image"])),
+        vertices,
+        faces,
+        model_dir=model_dir,
+        encoder=encoder,  # type: ignore[arg-type]
+        stages=stages,
+        max_tokens=meta["max_tokens"],
+        seed=meta["seed"],
+        dtype=DTYPES[args.dtype],
+        noise=torch_noise(meta["seed"]),
+        on_step=lambda s, i, n: print(f"  {name} {s}: {i}/{n}", file=sys.stderr, flush=True),
+    )
+    total = time.perf_counter() - t0
+    out: dict = {"name": name, "dtype": args.dtype, "seconds_total": total, "stages": {}}
+    arrays = {}
+    for st in result.stages:
+        key = f"stage{st.resolution}"
+        rv, rf = ref[f"{key}/vertices"], ref[f"{key}/faces"]
+        ref_tokens = meta["stages"][str(st.resolution)]["tokens"]
+        out["stages"][str(st.resolution)] = {
+            "tokens": st.tokens,
+            "ref_tokens": ref_tokens,
+            "faces": len(st.faces),
+            "ref_faces": len(rf),
+            "seconds": st.seconds,
+            "ref_seconds": meta["stages"][str(st.resolution)]["seconds"],
+            **compare(st.vertices, st.faces, rv, rf, n=args.samples, tau=args.tau),
+        }
+        arrays[f"{key}/vertices"], arrays[f"{key}/faces"] = st.vertices, st.faces.astype(np.int32)
+    out["peak_rss_gb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e9
+    out["peak_mlx_gb"] = mx.get_peak_memory() / 1e9
+    np.savez(args.out / f"{name}.npz", **arrays)
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--ids", default=None, help="comma-separated (default: every reference)")
+    p.add_argument("--ref", type=Path, default=ROOT / "reference/out/ref")
+    p.add_argument("--out", type=Path, default=None, help="default reference/out/mlx/<dtype>")
+    p.add_argument("--dtype", choices=sorted(DTYPES), default="fp16")
+    p.add_argument("--samples", type=int, default=500_000)
+    p.add_argument("--tau", type=float, default=0.005)
+    p.add_argument("--force", action="store_true")
+    args = p.parse_args(argv)
+    args.out = args.out or ROOT / f"reference/out/mlx/{args.dtype}"
+    args.out.mkdir(parents=True, exist_ok=True)
+    ids = (
+        args.ids.split(",")
+        if args.ids
+        else [e["id"] for e in json.loads((ROOT / "assets/test_inputs.json").read_text())["inputs"]]
+    )
+    model_dir = modelctl_path("wushuang98/Direct3D-V3")
+    encoder = load_image_encoder(
+        modelctl_path("facebook/dinov3-vith16plus-pretrain-lvd1689m"), dtype=DTYPES[args.dtype]
+    )
+    for name in map(str, ids):
+        target = args.out / f"{name}.json"
+        if target.exists() and not args.force:
+            continue
+        if not (args.ref / f"{name}.npz").exists():
+            print(f"{name}: no reference, skipped", file=sys.stderr)
+            continue
+        mx.reset_peak_memory()
+        result = run_one(name, args, encoder, model_dir)
+        target.write_text(json.dumps(result, indent=2))
+        last = result["stages"][max(result["stages"], key=int)]
+        print(f"{name}: chamfer {last['chamfer_l1']:.2e} F {last['f_score']:.4f} "
+              f"faces {last['faces']}/{last['ref_faces']} in {result['seconds_total']:.0f}s",
+              flush=True)  # fmt: skip
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

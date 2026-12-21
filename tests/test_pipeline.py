@@ -1,0 +1,92 @@
+"""The cascade and the CLI end to end on tiny random weights saved like the real snapshots."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+import mlx.core as mx
+import numpy as np
+import pytest
+import trimesh
+from mlx.utils import tree_flatten
+from PIL import Image
+
+from direct3d_mlx.cli import main
+from direct3d_mlx.core.dinov3 import DINOv3
+from direct3d_mlx.core.dit import SparseDiT
+from direct3d_mlx.io.images import read_rgba
+from direct3d_mlx.pipeline import generate, load_image_encoder
+from direct3d_mlx.types import DenoiserConfig, ViTConfig
+
+STAGES = (32, 64)
+VIT = ViTConfig(
+    hidden_size=8, intermediate_size=16, num_attention_heads=2, num_hidden_layers=32,
+    num_register_tokens=4, patch_size=4, layer_norm_eps=1e-5, rope_theta=100.0,
+    query_bias=True, key_bias=False, value_bias=True, proj_bias=True, mlp_bias=True,
+    use_gated_mlp=True, hidden_act="silu",
+)  # fmt: skip
+
+
+def _save(model: object, path: Path) -> None:
+    mx.save_safetensors(str(path), dict(tree_flatten(model.parameters())))  # type: ignore[attr-defined]
+
+
+@pytest.fixture(scope="module")
+def dirs(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Path, Path]:
+    root = tmp_path_factory.mktemp("tiny")
+    model_dir, encoder_dir = root / "d3", root / "dino"
+    mx.random.seed(0)
+    for stage in STAGES:
+        cfg = DenoiserConfig(
+            in_channels=1, hidden_size=16, context_dim=4 * VIT.hidden_size, depth=3, num_heads=2,
+            patch_size=8, decoder_hidden_size=2, num_decoder_blocks=1, qk_norm=True,
+            qkv_bias=False, window_size=stage // 16, shift_window=stage // 32, time_factor=1000,
+        )  # fmt: skip
+        stage_dir = model_dir / f"shape_transformers_{stage}"
+        stage_dir.mkdir(parents=True)
+        config = {
+            "resolution": stage, "mc_threshold": 0.0, "image_size": 32, "denoiser": asdict(cfg),
+            "sampling": {"steps": 2, "guidance_scale": 2.0, "cfg_interval": [0.0, 1.0]},
+        }  # fmt: skip
+        (stage_dir / "config.json").write_text(json.dumps(config))
+        _save(SparseDiT(cfg), stage_dir / "model.safetensors")
+    encoder_dir.mkdir()
+    (encoder_dir / "config.json").write_text(json.dumps(asdict(VIT)))
+    _save(DINOv3(VIT), encoder_dir / "model.safetensors")
+    rgba = np.zeros((40, 30, 4), np.uint8)
+    rgba[5:35, 5:25] = 200
+    Image.fromarray(rgba).save(root / "cut.png")
+    trimesh.creation.icosphere(subdivisions=2).export(root / "coarse.obj")
+    return model_dir, encoder_dir, root / "cut.png", root / "coarse.obj"
+
+
+def test_generate_runs_each_stage(dirs: tuple[Path, Path, Path, Path]) -> None:
+    model_dir, encoder_dir, image, coarse = dirs
+    mesh = trimesh.load(coarse, process=False)
+    seen: list[tuple[int, int, int]] = []
+    result = generate(
+        read_rgba(image), np.asarray(mesh.vertices), np.asarray(mesh.faces),
+        model_dir=model_dir, encoder=load_image_encoder(encoder_dir, dtype=mx.float32),
+        stages=STAGES, max_tokens=10_000, seed=0, dtype=mx.float32,
+        noise=None, on_step=lambda *a: seen.append(a),
+    )  # fmt: skip
+    assert [s.resolution for s in result.stages] == list(STAGES)
+    assert seen == [(32, 1, 2), (32, 2, 2), (64, 1, 2), (64, 2, 2)]
+    assert set(result.stages[0].seconds) == {"voxelize", "encode", "load", "sample", "mc"}
+    assert result.faces is result.stages[-1].faces
+    assert len(result.faces) and np.abs(result.vertices).max() <= 0.5
+
+
+def test_cli_reports_a_missing_stage(
+    dirs: tuple[Path, Path, Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model_dir, encoder_dir, image, coarse = dirs
+    out = tmp_path / "out.glb"
+    argv = [str(image), "--coarse", str(coarse), "-o", str(out), "--resolution", "512",
+            "--dtype", "fp32", "--model-dir", str(model_dir),
+            "--encoder-dir", str(encoder_dir)]  # fmt: skip
+    assert main(argv) == 1  # the tiny snapshot has no 512 stage
+    assert "shape_transformers_512: no stage config" in capsys.readouterr().err
+    assert not out.exists()
