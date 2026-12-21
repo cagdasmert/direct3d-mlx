@@ -57,6 +57,7 @@ def _fixtures(tmp: Path) -> tuple[Path, Path, Path, Path]:
     return model_dir, encoder, image, coarse
 
 
+@pytest.mark.slow  # ~2.5 min: the whole torch reference at 512 on CPU
 def test_dump_reference_end_to_end(tmp_path: Path) -> None:
     model_dir, encoder, image, coarse = _fixtures(tmp_path)
     out = tmp_path / "out"

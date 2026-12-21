@@ -17,3 +17,7 @@ class TokenBudgetError(Direct3DError):
 
 class WeightMismatchError(Direct3DError):
     """A checkpoint's tensor names or shapes do not match the configured model."""
+
+
+class InputImageError(Direct3DError):
+    """The conditioning image is not a usable RGBA cutout."""

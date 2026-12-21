@@ -67,3 +67,33 @@ class StageConfig:
             denoiser=DenoiserConfig(**data["denoiser"]),
             sampling=SamplingConfig(**sampling),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class ViTConfig:
+    """The DINOv3 ViT fields this port uses; names match its `config.json`."""
+
+    hidden_size: int
+    intermediate_size: int
+    num_attention_heads: int
+    num_hidden_layers: int
+    num_register_tokens: int
+    patch_size: int
+    layer_norm_eps: float
+    rope_theta: float
+    query_bias: bool
+    key_bias: bool
+    value_bias: bool
+    proj_bias: bool
+    mlp_bias: bool
+    use_gated_mlp: bool
+    hidden_act: str
+
+    @property
+    def head_dim(self) -> int:
+        return self.hidden_size // self.num_attention_heads
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ViTConfig:
+        """Pick the known fields from a Hugging Face config, ignoring the rest."""
+        return cls(**{name: data[name] for name in cls.__dataclass_fields__})
