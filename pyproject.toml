@@ -48,6 +48,18 @@ select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "RET", "ARG"]
 python_version = "3.12"
 strict = true
 
+# mlx.nn ships without complete type information: treat it as Any, and allow the model
+# modules to subclass nn.Module.
+[[tool.mypy.overrides]]
+module = ["mlx.nn", "mlx.nn.*"]
+follow_imports = "skip"
+follow_untyped_imports = true
+
+[[tool.mypy.overrides]]
+module = ["direct3d_mlx.core.layers", "direct3d_mlx.core.dit", "direct3d_mlx.core.decoder"]
+disallow_subclassing_any = false
+warn_return_any = false
+
 [tool.pytest.ini_options]
 addopts = "-m 'not slow' -q"
 markers = ["slow: needs weights, reference dumps, network, or GPU"]
