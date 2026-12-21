@@ -2,7 +2,9 @@
 
 Depends on: mlx and the sibling core module `layers`. Each token's `patch_size**3` voxels get
 their own small features; the per-voxel modulation is so wide (`patch**3 * 6 * channels` per
-token) that it is computed and evaluated in chunks of tokens, as upstream does.
+token) that it is computed and evaluated in chunks of tokens, as upstream does. Upstream computes
+it twice (before and after attention); this keeps the four values the second pass needs
+(`patch**3 * 4 * channels` per token, e.g. 2 GB at 61k tokens in fp16) and computes it once.
 """
 
 from __future__ import annotations
@@ -57,22 +59,23 @@ class PixelAttentionBlock(nn.Module):
         self, x: mx.array, y: mx.array, layout: TokenLayout, *, chunk: int = CHUNK
     ) -> mx.array:
         """`x` `[L, patches, channels]`, token features `y` `[L, z_channels]`."""
-        compact = []
+        compact, later = [], []
         for start in range(0, x.shape[0], chunk):
             part = slice(start, start + chunk)
             mod = self._modulation(y[part])
             normalized = (1 + mod[:, :, 1]) * self.norm1(x[part]) + mod[:, :, 0]
             compact.append(self.compact_proj(normalized.reshape(normalized.shape[0], -1)))
-            mx.eval(compact[-1])
+            later.append(mx.contiguous(mod[:, :, 2:]))  # a copy, so the first two can be freed
+            mx.eval(compact[-1], later[-1])
         attended = self.attn1(mx.concatenate(compact), layout)
         out = []
-        for start in range(0, x.shape[0], chunk):
+        for i, start in enumerate(range(0, x.shape[0], chunk)):
             part = slice(start, start + chunk)
-            mod = self._modulation(y[part])
-            gate, shift, scale, mlp_gate = (mod[:, :, i] for i in range(2, 6))
+            gate, shift, scale, mlp_gate = (later[i][:, :, k] for k in range(4))
             unproj = self.compact_unproj(attended[part]).reshape(-1, self.patches, self.channels)
             residual = x[part] + gate * unproj
             out.append(residual + mlp_gate * self.mlp((1 + scale) * self.norm2(residual) + shift))
+            later[i] = mx.array(0)  # release this chunk's modulation
             mx.eval(out[-1])
         return mx.concatenate(out)
 
