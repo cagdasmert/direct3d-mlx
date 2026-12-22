@@ -137,11 +137,42 @@ def compare(
     }
 
 
+def translation(
+    v: np.ndarray, f: np.ndarray, rv: np.ndarray, rf: np.ndarray, *, n: int = 200_000,
+    trim: float = 0.01,
+) -> np.ndarray:  # fmt: skip
+    """Translation-only ICP: the shift that best moves mesh `v, f` onto `rv, rf`. Pairs further
+    apart than `trim` are left out, so a part present in only one mesh cannot pull the shift."""
+    a, tree, t = surface_samples(v, f, n, 2), cKDTree(surface_samples(rv, rf, n, 3)), np.zeros(3)
+    for _ in range(20):
+        d, i = tree.query(a + t, workers=-1)
+        keep = d < trim
+        step = (tree.data[i[keep]] - a[keep]).mean(0) - t
+        t += step
+        if np.abs(step).max() < 1e-6:
+            break
+    return t
+
+
+def compare_both(
+    v: np.ndarray, f: np.ndarray, rv: np.ndarray, rf: np.ndarray, *, n: int, tau: float
+) -> dict:
+    """`compare` as is, plus after removing the translation (the cascade centres each stage on
+    its input's bounding box, so a different outer extent shifts the whole next stage)."""
+    raw = compare(v, f, rv, rf, n=n, tau=tau)
+    if raw["chamfer_l1"] == 0.0:
+        return {**raw, "shift": [0.0, 0.0, 0.0], "aligned": raw}
+    t = translation(v, f, rv, rf)
+    aligned = compare((v + t).astype(np.float32), f, rv, rf, n=n, tau=tau)
+    return {**raw, "shift": t.tolist(), "aligned": aligned}
+
+
 def run_one(name: str, args: argparse.Namespace, encoder: object, model_dir: Path) -> dict:
     meta = json.loads((args.ref / f"{name}.json").read_text())
     ref = np.load(args.ref / f"{name}.npz")
     stages = tuple(int(s) for s in meta["stages"])
     coarse = args.coarse_dir / f"{name}.obj" if args.coarse_dir else ROOT / meta["coarse"]
+    seed = meta["seed"] if args.seed is None else args.seed
     vertices, faces = read_mesh(coarse)
     t0 = time.perf_counter()
     result = generate(
@@ -152,13 +183,13 @@ def run_one(name: str, args: argparse.Namespace, encoder: object, model_dir: Pat
         encoder=encoder,  # type: ignore[arg-type]
         stages=stages,
         max_tokens=meta["max_tokens"],
-        seed=meta["seed"],
+        seed=seed,
         dtype=DTYPES[args.dtype],
-        noise=torch_noise(meta["seed"]),
+        noise=torch_noise(seed),
         on_step=lambda s, i, n: print(f"  {name} {s}: {i}/{n}", file=sys.stderr, flush=True),
     )
     total = time.perf_counter() - t0
-    out: dict = {"name": name, "dtype": args.dtype, "coarse": str(coarse),
+    out: dict = {"name": name, "dtype": args.dtype, "coarse": str(coarse), "seed": seed,
                  "seconds_total": total, "stages": {}}  # fmt: skip
     arrays = {}
     for st in result.stages:
@@ -172,7 +203,7 @@ def run_one(name: str, args: argparse.Namespace, encoder: object, model_dir: Pat
             "ref_faces": len(rf),
             "seconds": st.seconds,
             "ref_seconds": meta["stages"][str(st.resolution)]["seconds"],
-            **compare(st.vertices, st.faces, rv, rf, n=args.samples, tau=args.tau),
+            **compare_both(st.vertices, st.faces, rv, rf, n=args.samples, tau=args.tau),
         }
         arrays[f"{key}/vertices"], arrays[f"{key}/faces"] = st.vertices, st.faces.astype(np.int32)
     out["peak_rss_gb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e9
@@ -187,6 +218,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ref", type=Path, default=ROOT / "reference/out/ref")
     p.add_argument("--out", type=Path, default=None, help="default reference/out/mlx/<dtype>")
     p.add_argument("--dtype", choices=sorted(DTYPES), default="fp16")
+    p.add_argument(
+        "--seed", type=int, default=None,
+        help="torch noise seed instead of the reference's (a sampling-variation baseline)",
+    )  # fmt: skip
     p.add_argument(
         "--coarse-dir", type=Path, default=None,
         help="use <dir>/<id>.obj as the coarse mesh (e.g. MLX VecShape output) instead of the "
@@ -213,11 +248,12 @@ def main(argv: list[str] | None = None) -> int:
             ours, ref = np.load(args.out / f"{name}.npz"), np.load(args.ref / f"{name}.npz")
             for stage, entry in result["stages"].items():
                 key = f"stage{stage}"
-                entry.update(compare(ours[f"{key}/vertices"], ours[f"{key}/faces"],
+                entry.update(compare_both(ours[f"{key}/vertices"], ours[f"{key}/faces"],
                                      ref[f"{key}/vertices"], ref[f"{key}/faces"],
                                      n=args.samples, tau=args.tau))  # fmt: skip
-                c, fs, mx_d = entry["chamfer_l1"], entry["f_score"], entry["max_distance"]
-                print(f"{name} {stage}: chamfer {c:.2e} F {fs:.6f} max {mx_d:.2e}", flush=True)
+                c, fs, al = entry["chamfer_l1"], entry["f_score"], entry["aligned"]
+                print(f"{name} {stage}: chamfer {c:.2e} F {fs:.6f}; aligned "
+                      f"{al['chamfer_l1']:.2e} F {al['f_score']:.6f}", flush=True)  # fmt: skip
             target.write_text(json.dumps(result, indent=2))
         return 0
     model_dir = modelctl_path("wushuang98/Direct3D-V3")
@@ -235,9 +271,9 @@ def main(argv: list[str] | None = None) -> int:
         result = run_one(name, args, encoder, model_dir)
         target.write_text(json.dumps(result, indent=2))
         last = result["stages"][max(result["stages"], key=int)]
-        print(f"{name}: chamfer {last['chamfer_l1']:.2e} F {last['f_score']:.4f} "
-              f"faces {last['faces']}/{last['ref_faces']} in {result['seconds_total']:.0f}s",
-              flush=True)  # fmt: skip
+        al, secs = last["aligned"], result["seconds_total"]
+        print(f"{name}: chamfer {last['chamfer_l1']:.2e} F {last['f_score']:.4f}; aligned "
+              f"{al['chamfer_l1']:.2e} F {al['f_score']:.4f}; {secs:.0f}s", flush=True)  # fmt: skip
     return 0
 
 

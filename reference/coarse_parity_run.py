@@ -6,7 +6,8 @@ attention and its own surface grid (decisions D4), so this is a distance, not bi
 
 Upstream's mesh lives in a slightly shrunken frame: its final lattice has 505 points per axis
 but it scales vertex indices by 1/513 ("nominal resolution"). Ours is mapped into that frame,
-`x → -b + (x + b) * 504 / 513`, before comparing.
+`x → -b + (x + b) * 504 / 513`, before comparing. The frame is absolute here (no bounding-box
+centring), so the score is not shift-aligned.
 
     uv run --group reference python reference/coarse_parity_run.py --ids 2
 """

@@ -173,3 +173,23 @@ measures the port given identical inputs, and here the input differs: 5% of the 
 differ, so most tokens get a different noise row and the refine draws a different sample from
 the start. There is not yet a baseline for how far two valid samples of the same object are
 apart.
+
+### Sampling-variation baseline, input 2 (fp16, 2026-12-22)
+
+`parity_run.py --seed 2027` refines the *reference* coarse mesh with different torch noise.
+That gives the distance between two valid samples of the same object.
+
+The cascade centres each stage's input mesh on its bounding box. So any change in the 512 mesh's
+outer extent moves the whole 1024 mesh. Our 512 mesh reaches 0.009 further in −y than the
+reference's. Its bounding-box centre moves by (−0.0018, −0.0045, −0.0002), and translation-only
+ICP finds the same shift in the 1024 output: (−0.0018, −0.0048, −0.0004). With the shift removed:
+
+| 1024 result vs reference | Shift removed | Chamfer-L1 | F@0.005 |
+|---|---|---|---|
+| Reference coarse, seed 2027 (baseline) | (−0.0006, −0.0013, 0.0003) | 1.28e-3 → 1.16e-3 | 0.975 → 0.981 |
+| MLX coarse, seed 2026 | (−0.0018, −0.0048, −0.0004) | 2.57e-3 → 1.46e-3 | 0.826 → 0.965 |
+
+Most of the drop in the raw score is this frame shift, not a change of shape. Once aligned,
+our coarse path is somewhat further from the reference than one reseeded sample (1.46e-3 against
+1.16e-3). That gap is about as large as the spread to expect from a single baseline sample, so
+it needs more inputs and seeds before it can be read as a quality loss.
