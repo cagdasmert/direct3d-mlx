@@ -1,4 +1,4 @@
-"""`python -m direct3d_mlx image.png --coarse coarse.obj -o mesh.glb`."""
+"""`python -m direct3d_mlx image.png --coarse coarse.obj -o mesh.glb`, or `... convert SRC DST`."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ import mlx.core as mx
 
 from direct3d_mlx.config import RESOLUTIONS, Settings
 from direct3d_mlx.errors import Direct3DError
-from direct3d_mlx.io.hub import DENOISER_FILES, ENCODER_FILES, snapshot
+from direct3d_mlx.io.convert import convert_snapshot
+from direct3d_mlx.io.hub import ENCODER_FILES, denoiser_files, snapshot
 from direct3d_mlx.io.images import read_rgba
 from direct3d_mlx.io.meshio import read_mesh, simplify, write_mesh
 from direct3d_mlx.pipeline import generate, load_image_encoder
@@ -42,13 +43,43 @@ def parse_args(argv: list[str] | None, defaults: Settings) -> argparse.Namespace
     return p.parse_args(argv)
 
 
+def convert_main(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(
+        prog="direct3d_mlx convert",
+        description="Write a Direct3D-V3 snapshot's configs and weights in fp16 or bf16.",
+    )
+    p.add_argument("src", type=Path, help="Direct3D-V3 snapshot dir")
+    p.add_argument("dst", type=Path, help="output dir (upload this to the Hub)")
+    p.add_argument("--dtype", choices=("fp16", "bf16"), default="fp16")
+    p.add_argument("--source", default="", help="stored in the weight metadata, e.g. repo@commit")
+    args = p.parse_args(argv)
+    try:
+        written = convert_snapshot(
+            args.src,
+            args.dst,
+            dtype=DTYPES[args.dtype],
+            source=args.source,
+            on_stage=lambda name, n: log.info("%s: %d tensors", name, n),
+        )
+    except Direct3DError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    size = sum(f.stat().st_size for f in written) / 1e9
+    log.info("wrote %d weight files (%.1f GB) under %s", len(written), size, args.dst)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["convert"]:
+        return convert_main(argv[1:])
     settings = Settings.from_env()
     args = parse_args(argv, settings)
     settings = replace(settings, resolution=args.resolution, seed=args.seed)
+    stages = tuple(r for r in RESOLUTIONS if r <= settings.resolution)
     try:
-        model_dir = args.model_dir or snapshot(settings.model_repo, DENOISER_FILES)
+        model_dir = args.model_dir or snapshot(settings.model_repo, denoiser_files(stages))
         encoder_dir = args.encoder_dir or snapshot(settings.image_encoder_repo, ENCODER_FILES)
         rgba = read_rgba(args.image)
         vertices, faces = read_mesh(args.coarse)
@@ -61,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
             faces,
             model_dir=model_dir,
             encoder=encoder,
-            stages=tuple(r for r in RESOLUTIONS if r <= settings.resolution),
+            stages=stages,
             max_tokens=args.max_tokens,
             seed=settings.seed,
             dtype=dtype,

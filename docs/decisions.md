@@ -41,3 +41,14 @@ applies. Direct3D-V3 itself, and v1 of this port (M0–M4), contain none of that
 derivative under the same terms. Choose before M5: (a) publish M5 under MIT + FlashVDM with the
 NOTICE and territory restriction, (b) replace region attention with plain dense attention and the
 hierarchical grid with a dense grid (MIT, slower), or (c) keep M5 private.
+
+## D3 — The release repo is the upstream layout in fp16 (2026-12-22)
+
+**Decision:** `chmert/Direct3D-V3-mlx` holds `model_index.json`, `config.json`, `LICENSE` and
+`shape_transformers_{512,1024,1536}/{config.json,model.safetensors}`, exactly like
+`wushuang98/Direct3D-V3`. The only change is fp16 storage (7.5 GB instead of 15 GB). The tensor names stay the same, so one loader reads both
+repos and `DIRECT3D_MODEL=wushuang98/Direct3D-V3` gives fp32. Each file's metadata records
+`source: wushuang98/Direct3D-V3@eb07ea6…`. Loading it in fp16 is bit-identical to casting the
+originals (checked for all three stages, 2026-12-22). There is no 8-bit build. fp16 already meets
+the M3 bar, and quantising has not been measured. The CLI downloads only the stages a run
+needs.

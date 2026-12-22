@@ -7,7 +7,9 @@ from dataclasses import dataclass
 
 RESOLUTIONS: tuple[int, ...] = (512, 1024, 1536)
 DINO_FEATURE_LAYERS: tuple[int, ...] = (4, 8, 16, 32)
-DEFAULT_MODEL_REPO = "wushuang98/Direct3D-V3"
+UPSTREAM_MODEL_REPO = "wushuang98/Direct3D-V3"
+DEFAULT_MODEL_REPO = "chmert/Direct3D-V3-mlx"
+"""fp16 copy of the upstream weights; set DIRECT3D_MODEL to the upstream repo for fp32."""
 DEFAULT_IMAGE_ENCODER_REPO = "facebook/dinov3-vith16plus-pretrain-lvd1689m"
 
 

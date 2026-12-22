@@ -16,8 +16,9 @@ from PIL import Image
 from direct3d_mlx.cli import main
 from direct3d_mlx.core.dinov3 import DINOv3
 from direct3d_mlx.core.dit import SparseDiT
+from direct3d_mlx.io.hub import denoiser_files
 from direct3d_mlx.io.images import read_rgba
-from direct3d_mlx.pipeline import generate, load_image_encoder
+from direct3d_mlx.pipeline import generate, load_denoiser, load_image_encoder
 from direct3d_mlx.types import DenoiserConfig, ViTConfig
 
 STAGES = (32, 64)
@@ -90,3 +91,32 @@ def test_cli_reports_a_missing_stage(
     assert main(argv) == 1  # the tiny snapshot has no 512 stage
     assert "shape_transformers_512: no stage config" in capsys.readouterr().err
     assert not out.exists()
+
+
+def test_convert_keeps_layout_and_loads_identically(
+    dirs: tuple[Path, Path, Path, Path], tmp_path: Path
+) -> None:
+    model_dir = dirs[0]
+    assert main(["convert", str(model_dir), str(tmp_path / "out"), "--source", "t@1"]) == 0
+    for stage in STAGES:
+        name = f"shape_transformers_{stage}"
+        got = mx.load(str(tmp_path / "out" / name / "model.safetensors"), return_metadata=True)
+        tensors, meta = got  # type: ignore[misc]
+        assert meta == {"format": "mlx", "source": "t@1"}
+        assert all(v.dtype == mx.float16 for v in tensors.values())
+        a = load_denoiser(model_dir / name, dtype=mx.float16).parameters()
+        b = load_denoiser(tmp_path / "out" / name, dtype=mx.float16).parameters()
+        for (ka, va), (kb, vb) in zip(tree_flatten(a), tree_flatten(b), strict=True):
+            assert ka == kb and mx.array_equal(va, vb).item()
+        cfg = (tmp_path / "out" / name / "config.json").read_text()
+        assert cfg == (model_dir / name / "config.json").read_text()
+
+
+def test_convert_rejects_a_dir_without_stages(tmp_path: Path) -> None:
+    assert main(["convert", str(tmp_path), str(tmp_path / "out")]) == 1
+
+
+def test_denoiser_files_only_fetches_requested_stages() -> None:
+    assert denoiser_files((512, 1024)) == (
+        "config.json", "model_index.json", "shape_transformers_512/*", "shape_transformers_1024/*",
+    )  # fmt: skip

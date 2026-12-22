@@ -21,3 +21,7 @@ class WeightMismatchError(Direct3DError):
 
 class InputImageError(Direct3DError):
     """The conditioning image is not a usable RGBA cutout."""
+
+
+class ModelDownloadError(Direct3DError):
+    """A model snapshot could not be fetched (missing repo, gated access, network)."""
