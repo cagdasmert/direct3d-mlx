@@ -82,6 +82,8 @@ distances from 500k samples per side; the F-score threshold is τ = 0.005.
 Most of the fp16 error at 1024 is not fp16 rounding. The fp16 512 mesh differs from the reference
 by a tiny amount, and that adds or drops 3 to 62 of the 33k–81k tokens the 1024 stage gets. Each token's noise
 then shifts to a different row, so part of the 1024 sample is drawn from different noise.
+On input 2, giving the fp16 1024 stage the reference's 512 mesh (so the tokens match) scores
+Chamfer-L1 5.4e-6 and F = 1.000000.
 Per-block checks (fp32, every DiT block, the decoder, DINOv3, the sampler and marching cubes)
 match to 2e-6 to 2e-4.
 

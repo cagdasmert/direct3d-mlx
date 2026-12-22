@@ -103,5 +103,10 @@ first difference gets a different noise row and that region is a different sampl
 numbers therefore measure sampling variation more than fp16 error; the fp32 run above, with
 identical tokens, scores 1.8e-6.
 
+Checked on input 2 (2026-12-22): running the fp16 1024 stage on the *reference* 512 mesh gives
+the reference's exact 60,795 tokens, 10,833,204 faces against 10,832,226, Chamfer-L1 5.4e-6,
+F@0.005 1.000000, max distance 1.5e-3. So fp16 rounding on its own costs about 5e-6; the 4.4e-4
+in the cascade comes from the token-set change.
+
 **Speed.** fp16 MLX is 1.6× faster than the torch MPS reference end to end (sampling 1.61× at
 512, 1.68× at 1024). Peak MLX memory 8.1–13.8 GB, so 1024 fits comfortably in 36 GB.
