@@ -91,11 +91,12 @@ def _load_autocast(model: nn.Module, path: Path, dtype: mx.Dtype, low: set[str])
     tensors = read_safetensors(path)
     params = cast("list[tuple[str, mx.array]]", tree_flatten(model.parameters()))
     check_one_to_one({k: tuple(v.shape) for k, v in params}, tensors, source=str(path))
-    model.load_weights(
-        [(k, v.astype(dtype if k in low else mx.float32)) for k, v in tensors.items()], strict=True
-    )
+    weights = []
+    for k in list(tensors):  # cast one tensor at a time: never hold the whole fp32 file
+        weights.append((k, tensors.pop(k).astype(dtype if k in low else mx.float32)))
+        mx.eval(weights[-1][1])
+    model.load_weights(weights, strict=True)
     model.eval()
-    mx.eval(model.parameters())
 
 
 def load_dinov2(model_dir: Path, *, dtype: mx.Dtype = mx.float16) -> DINOv2:
