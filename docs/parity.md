@@ -154,3 +154,22 @@ Direct3D-V3 recentres and rescales the coarse mesh before voxelising it. Voxelis
 stage, our mesh gives 13,798 tokens against the reference mesh's 13,825; 13,461 are shared
 (IoU 0.95). The refine therefore starts from a slightly different token set, so its result is
 compared by Chamfer distance, not exactly.
+
+### Refine from the MLX coarse mesh, input 2 (fp16, 2026-12-22)
+
+`parity_run.py --coarse-dir reference/out/mlx_coarse/fp16` runs the Direct3D-V3 cascade on our
+coarse mesh instead of the reference one, with the reference's Direct3D noise. Each stage is
+compared with the reference mesh built from the reference coarse mesh:
+
+| Stage | Coarse mesh | Tokens (ref) | Faces (ref) | Chamfer-L1 | F@0.005 | Max distance |
+|---|---|---|---|---|---|---|
+| 512 | reference (M3) | 13,825 (13,825) | 2.27M (2.27M) | 7.1e-6 | 1.0000 | 2.6e-3 |
+| 512 | MLX VecShape | 13,798 (13,825) | 2.37M (2.27M) | 1.4e-3 | 0.9656 | 2.2e-2 |
+| 1024 | reference (M3) | 60,769 (60,795) | 10.50M (10.83M) | 4.4e-4 | 0.9998 | 7.3e-3 |
+| 1024 | MLX VecShape | 61,888 (60,795) | 11.10M (10.83M) | 2.6e-3 | 0.8255 | 2.3e-2 |
+
+From our coarse mesh the 1024 result misses the M3 bar (Chamfer ≤ 1e-3, F ≥ 0.95). That bar
+measures the port given identical inputs, and here the input differs: 5% of the 512 tokens
+differ, so most tokens get a different noise row and the refine draws a different sample from
+the start. There is not yet a baseline for how far two valid samples of the same object are
+apart.

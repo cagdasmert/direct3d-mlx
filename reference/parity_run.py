@@ -141,7 +141,8 @@ def run_one(name: str, args: argparse.Namespace, encoder: object, model_dir: Pat
     meta = json.loads((args.ref / f"{name}.json").read_text())
     ref = np.load(args.ref / f"{name}.npz")
     stages = tuple(int(s) for s in meta["stages"])
-    vertices, faces = read_mesh(ROOT / meta["coarse"])
+    coarse = args.coarse_dir / f"{name}.obj" if args.coarse_dir else ROOT / meta["coarse"]
+    vertices, faces = read_mesh(coarse)
     t0 = time.perf_counter()
     result = generate(
         read_rgba(Path(meta["image"])),
@@ -157,7 +158,8 @@ def run_one(name: str, args: argparse.Namespace, encoder: object, model_dir: Pat
         on_step=lambda s, i, n: print(f"  {name} {s}: {i}/{n}", file=sys.stderr, flush=True),
     )
     total = time.perf_counter() - t0
-    out: dict = {"name": name, "dtype": args.dtype, "seconds_total": total, "stages": {}}
+    out: dict = {"name": name, "dtype": args.dtype, "coarse": str(coarse),
+                 "seconds_total": total, "stages": {}}  # fmt: skip
     arrays = {}
     for st in result.stages:
         key = f"stage{st.resolution}"
@@ -185,6 +187,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ref", type=Path, default=ROOT / "reference/out/ref")
     p.add_argument("--out", type=Path, default=None, help="default reference/out/mlx/<dtype>")
     p.add_argument("--dtype", choices=sorted(DTYPES), default="fp16")
+    p.add_argument(
+        "--coarse-dir", type=Path, default=None,
+        help="use <dir>/<id>.obj as the coarse mesh (e.g. MLX VecShape output) instead of the "
+        "reference's; pass --out too",
+    )  # fmt: skip
     p.add_argument("--samples", type=int, default=500_000)
     p.add_argument("--tau", type=float, default=0.005)
     p.add_argument("--force", action="store_true")
