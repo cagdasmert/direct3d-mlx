@@ -11,6 +11,9 @@ UPSTREAM_MODEL_REPO = "wushuang98/Direct3D-V3"
 DEFAULT_MODEL_REPO = "chmert/Direct3D-V3-mlx"
 """fp16 copy of the upstream weights; set DIRECT3D_MODEL to the upstream repo for fp32."""
 DEFAULT_IMAGE_ENCODER_REPO = "facebook/dinov3-vith16plus-pretrain-lvd1689m"
+DEFAULT_VECSHAPE_REPO = "wushuang98/VecShape"
+"""The coarse-mesh model; its fp32 weights are cast to fp16 while loading."""
+DEFAULT_COARSE_ENCODER_REPO = "facebook/dinov2-large"
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +22,8 @@ class Settings:
 
     model_repo: str = DEFAULT_MODEL_REPO
     image_encoder_repo: str = DEFAULT_IMAGE_ENCODER_REPO
+    vecshape_repo: str = DEFAULT_VECSHAPE_REPO
+    coarse_encoder_repo: str = DEFAULT_COARSE_ENCODER_REPO
     resolution: int = 1024
     max_tokens: int = 150_000
     target_faces: int | None = 2_000_000
@@ -29,4 +34,8 @@ class Settings:
         return cls(
             model_repo=os.environ.get("DIRECT3D_MODEL", DEFAULT_MODEL_REPO),
             image_encoder_repo=os.environ.get("DIRECT3D_IMAGE_ENCODER", DEFAULT_IMAGE_ENCODER_REPO),
+            vecshape_repo=os.environ.get("DIRECT3D_VECSHAPE", DEFAULT_VECSHAPE_REPO),
+            coarse_encoder_repo=os.environ.get(
+                "DIRECT3D_COARSE_ENCODER", DEFAULT_COARSE_ENCODER_REPO
+            ),
         )

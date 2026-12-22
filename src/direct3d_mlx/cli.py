@@ -1,4 +1,5 @@
-"""`python -m direct3d_mlx image.png --coarse coarse.obj -o mesh.glb`, or `... convert SRC DST`."""
+"""`python -m direct3d_mlx image.png --coarse coarse.obj -o mesh.glb` (refine),
+`... coarse image.png -o coarse.obj` (VecShape coarse mesh) or `... convert SRC DST`."""
 
 from __future__ import annotations
 
@@ -14,10 +15,16 @@ import mlx.core as mx
 from direct3d_mlx.config import RESOLUTIONS, Settings
 from direct3d_mlx.errors import Direct3DError
 from direct3d_mlx.io.convert import convert_snapshot
-from direct3d_mlx.io.hub import ENCODER_FILES, denoiser_files, snapshot
+from direct3d_mlx.io.hub import ENCODER_FILES, VECSHAPE_FILES, denoiser_files, snapshot
 from direct3d_mlx.io.images import read_rgba
 from direct3d_mlx.io.meshio import read_mesh, simplify, write_mesh
-from direct3d_mlx.pipeline import generate, load_image_encoder
+from direct3d_mlx.pipeline import (
+    coarse_mesh,
+    generate,
+    load_dinov2,
+    load_image_encoder,
+    load_vecshape,
+)
 
 DTYPES = {"fp16": mx.float16, "bf16": mx.bfloat16, "fp32": mx.float32}
 log = logging.getLogger("direct3d_mlx")
@@ -69,12 +76,66 @@ def convert_main(argv: list[str]) -> int:
     return 0
 
 
+def coarse_main(argv: list[str], settings: Settings) -> int:
+    p = argparse.ArgumentParser(
+        prog="direct3d_mlx coarse",
+        description="Make a coarse mesh from an RGBA cutout with VecShape. The result is the "
+        "--coarse input of the refine command.",
+    )
+    p.add_argument("image", type=Path, help="RGBA image with the background removed")
+    p.add_argument("-o", "--output", type=Path, required=True, help="output mesh (.obj/.glb/.ply)")
+    p.add_argument("--dtype", choices=sorted(DTYPES), default="fp16")
+    p.add_argument("--seed", type=int, default=settings.seed)
+    p.add_argument(
+        "--steps", type=int,
+        help="sampling steps (default: the model's, 50); far fewer can give a broken mesh",
+    )  # fmt: skip
+    p.add_argument(
+        "--levels", type=int, default=3,
+        help="refinements of the 65^3 field lattice; 3 gives 513^3, 2 is faster and coarser",
+    )  # fmt: skip
+    p.add_argument("--target-faces", type=int, default=0, help="simplify to this; 0 keeps all")
+    p.add_argument("--model-dir", type=Path, help="local VecShape snapshot (else the Hub)")
+    p.add_argument("--encoder-dir", type=Path, help="local DINOv2-L snapshot (else the Hub)")
+    args = p.parse_args(argv)
+    if args.steps is not None and args.steps < 1 or args.levels < 0:
+        p.error("--steps must be >= 1 and --levels >= 0")
+    try:
+        model_dir = args.model_dir or snapshot(settings.vecshape_repo, VECSHAPE_FILES)
+        encoder_dir = args.encoder_dir or snapshot(settings.coarse_encoder_repo, ENCODER_FILES)
+        rgba = read_rgba(args.image)
+        dtype = DTYPES[args.dtype]
+        start = time.perf_counter()
+        models = load_vecshape(model_dir, dtype=dtype)
+        encoder = load_dinov2(encoder_dir, dtype=dtype)
+        result = coarse_mesh(
+            rgba,
+            models=models,
+            encoder=encoder,
+            seed=args.seed,
+            steps=args.steps,
+            levels=args.levels,
+            on_step=lambda i, n: log.info("step %d/%d", i, n),
+        )
+        v, f = simplify(result.vertices, result.faces, args.target_faces or None)
+        write_mesh(args.output, v, f)
+    except Direct3DError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    times = ", ".join(f"{k} {s:.1f}s" for k, s in result.seconds.items())
+    log.info("%d field queries; %s", result.queries, times)
+    log.info("wrote %s (%d faces) in %.0fs", args.output, len(f), time.perf_counter() - start)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["convert"]:
         return convert_main(argv[1:])
     settings = Settings.from_env()
+    if argv[:1] == ["coarse"]:
+        return coarse_main(argv[1:], settings)
     args = parse_args(argv, settings)
     settings = replace(settings, resolution=args.resolution, seed=args.seed)
     stages = tuple(r for r in RESOLUTIONS if r <= settings.resolution)

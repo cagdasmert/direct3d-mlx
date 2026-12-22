@@ -10,6 +10,7 @@ from huggingface_hub.errors import GatedRepoError, HfHubHTTPError, LocalEntryNot
 from direct3d_mlx.errors import ModelDownloadError
 
 ENCODER_FILES = ("config.json", "model.safetensors")
+VECSHAPE_FILES = ("model_index.json", "dit/*", "vae_decoder/*")
 
 
 def denoiser_files(resolutions: tuple[int, ...]) -> tuple[str, ...]:

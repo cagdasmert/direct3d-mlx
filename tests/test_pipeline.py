@@ -22,6 +22,7 @@ from direct3d_mlx.core.vecset_dit import VecSetDiT
 from direct3d_mlx.errors import EmptyVolumeError
 from direct3d_mlx.io.hub import denoiser_files
 from direct3d_mlx.io.images import read_rgba
+from direct3d_mlx.io.meshio import read_mesh
 from direct3d_mlx.pipeline import (
     coarse_mesh,
     generate,
@@ -139,7 +140,8 @@ def test_denoiser_files_only_fetches_requested_stages() -> None:
     )  # fmt: skip
 
 
-def test_coarse_mesh_end_to_end_on_tiny_vecshape(tmp_path: Path) -> None:
+def _tiny_vecshape(tmp_path: Path) -> tuple[Path, Path]:
+    """A VecShape and a DINOv2 snapshot dir with tiny random weights."""
     mx.random.seed(3)
     dit_cfg = VecSetDiTConfig(latent_dim=8, width=32, context_width=16, heads=2, depth=3,
                               mlp_ratio=2)  # fmt: skip
@@ -164,18 +166,44 @@ def test_coarse_mesh_end_to_end_on_tiny_vecshape(tmp_path: Path) -> None:
     (tmp_path / "dino").mkdir()
     (tmp_path / "dino" / "config.json").write_text(json.dumps(dino))
     _save(DINOv2(Dinov2Config(**dino)), tmp_path / "dino" / "model.safetensors")
+    return tmp_path / "vs", tmp_path / "dino"
 
-    models = load_vecshape(tmp_path / "vs", dtype=mx.float16)
+
+def test_coarse_mesh_end_to_end_on_tiny_vecshape(tmp_path: Path) -> None:
+    vs_dir, dino_dir = _tiny_vecshape(tmp_path)
+    models = load_vecshape(vs_dir, dtype=mx.float16)
     assert models.dit.x_embedder.weight.dtype == mx.float16
     assert models.dit.layers[0].norm0.weight.dtype == mx.float32  # norms stay fp32 (autocast)
     rgba = np.zeros((40, 30, 4), np.uint8)
     rgba[5:35, 5:25] = 200
     seen: list[tuple[int, int]] = []
     try:
-        result = coarse_mesh(rgba, models=models, encoder=load_dinov2(tmp_path / "dino"),
+        result = coarse_mesh(rgba, models=models, encoder=load_dinov2(dino_dir),
                              seed=0, levels=1, on_step=lambda *a: seen.append(a))  # fmt: skip
     except EmptyVolumeError:
         pytest.skip("random field has no surface")  # the composition still ran end to end
     assert seen == [(1, 3), (2, 3), (3, 3)]
     assert len(result.faces) and np.abs(result.vertices).max() <= 1.01 + 1e-6
     assert set(result.seconds) == {"encode", "sample", "field", "mc"}
+
+
+def test_cli_coarse_writes_a_mesh(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    vs_dir, dino_dir = _tiny_vecshape(tmp_path)
+    rgba = np.zeros((40, 30, 4), np.uint8)
+    rgba[5:35, 5:25] = 200
+    Image.fromarray(rgba, "RGBA").save(tmp_path / "in.png")
+    out = tmp_path / "coarse.obj"
+    argv = ["coarse", str(tmp_path / "in.png"), "-o", str(out), "--dtype", "fp32", "--seed", "0",
+            "--levels", "1", "--steps", "2", "--model-dir", str(vs_dir),
+            "--encoder-dir", str(dino_dir)]  # fmt: skip
+    code = main(argv)
+    if code == 1 and "no surface" in capsys.readouterr().err:
+        pytest.skip("random field has no surface")  # the CLI still ran end to end
+    assert code == 0
+    vertices, faces = read_mesh(out)
+    assert len(faces) and np.abs(vertices).max() <= 1.01 + 1e-5
+
+
+def test_cli_coarse_rejects_bad_steps(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        main(["coarse", str(tmp_path / "in.png"), "-o", str(tmp_path / "o.obj"), "--steps", "0"])
