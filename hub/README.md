@@ -35,9 +35,9 @@ Direct3D-V3 **refines** a mesh. You give it two inputs:
    original authors recommend a surface normal map or a white clay render of the photo, keeping
    the same viewpoint, for finer detail.
 2. **A coarse mesh aligned with that image** (OBJ, GLB or PLY). Upstream makes it with
-   [VecShape](https://huggingface.co/wushuang98/VecShape). VecShape has not been ported to MLX
-   yet, so for now you bring your own coarse mesh. It is recentred and rescaled, so only its
-   orientation has to match the image.
+   [VecShape](https://huggingface.co/wushuang98/VecShape), which the MLX code also runs: leave
+   out `--coarse` and it makes the coarse mesh first. A mesh of your own works too. It is
+   recentred and rescaled, so only its orientation has to match the image.
 
 The output is a watertight mesh, simplified to 2M faces by default.
 
@@ -116,8 +116,9 @@ Only one stage is held in memory at a time. Other Macs have not been tested.
 - These weights and the MLX code: MIT, the same as the original. The original copyright notice
   is in `LICENSE`.
 - DINOv3 (downloaded separately): Meta's DINOv3 licence.
-- VecShape, if you use it for coarse meshes: its own terms. Part of its decoder is under the
-  Tencent Hunyuan FlashVDM Community License, which grants no rights in the EU, UK or South Korea.
+- VecShape: MIT weights. Upstream's own VecShape code has two parts under the Tencent Hunyuan
+  FlashVDM Community License (no rights in the EU, UK or South Korea); the MLX code does not use
+  them.
 
 ## Maintenance
 

@@ -2,7 +2,8 @@
 
 What in the reference needs CUDA, and what replaces it here. Source read on 2026-12-09 from the
 author's Space, `hf://spaces/wushuang98/Direct3D-V3` (same code as
-github.com/DreamTechAI/Direct3D-V3). Status: **planned** until a parity test proves the replacement.
+github.com/DreamTechAI/Direct3D-V3). Statuses updated 2026-12-23 to what was built and the check
+that verified it (numbers in `parity.md`).
 
 ## Model facts the port depends on
 
@@ -24,21 +25,23 @@ github.com/DreamTechAI/Direct3D-V3). Status: **planned** until a parity test pro
 
 ## Ops
 
-| # | Op | Reference | Why it's CUDA-only | MLX / Mac replacement | Parity check | Status |
+| # | Op | Reference | Why it's CUDA-only | MLX / Mac replacement | Verified by | Status |
 |---|---|---|---|---|---|---|
-| 1 | Window self-attention | `flash_attn_qkvpacked_func` / `flash_attn_varlen_qkvpacked_func` | flash-attn is CUDA-only | Sort tokens by window (`calc_window_partition`, numpy), loop over ≤8 (+27 shifted) windows, `mx.fast.scaled_dot_product_attention` per window, B=1. No padding, no mask. | per-block output vs reference, fp32 ≤1e-4 | planned |
-| 2 | Cross-attention (image) | `flash_attn_varlen_kvpacked_func` | flash-attn | Single layout at batch 1 → plain SDPA, q `[1,H,N,D]`, kv `[1,H,M,D]` | same | planned |
-| 3 | Camera head cross-attn | same as 2 | flash-attn | same as 2; only used with `return_camera` (not in inference path) | — | skip v1 |
-| 4 | Voxelization | `cudavoxelize.voxelize` (`voxel_kernel.cu`) | custom kernel, one thread per triangle | Same algorithm as an `mx.fast.metal_kernel` (one thread per triangle, races only write `true`). Numpy SAT version kept as the readable reference for tests. Semantics: voxel `(i,j,k)` is the cube `[p, p+1/(D−1)]`, `p = idx/(D−1) − 0.5`; 13-axis separating-axis test; bbox widened by `int(threshold+1)=9` voxels (search range only). | identical occupied patch coords | planned |
-| 5 | Patch dilation | torch indexing in `voxelize()` | runs on GPU tensors only | numpy/MLX scatter; each voxel marks patches of `p` and `min(p+1, D−1)` on every axis (8 combos) | identical coords | planned |
-| 6 | Sparse marching cubes | `sparse_mc.py` (torch ops: `searchsorted`, `unique`) | not CUDA-bound, but on GPU tensors | numpy port; MC table from `skimage.measure._marching_cubes_lewiner_luts.CASESCLASSIC` (vendor the table to avoid the private import) | identical faces given identical SDF | planned |
-| 7 | Hole filling, loop building | `fillhole.cpp::build_boundary_loops1` (CPU) | C++ extension | Python port, `std::map` → iterate sorted vertex ids; keep the `edge_stat % 2` branch choice exactly | identical loops | planned |
-| 8 | Hole filling, ear clipping | `fillhole_kernel.cu::ear_clipping_batch_kernel` | CUDA, one thread per loop | Python/numpy per loop (loops are independent and small). Score = turning angle (reflex → 2π−θ via loop normal) + 10 if the diagonal edge already exists | added faces equal; float32 `acos` ties may differ → compare as sets, allow ≤0.1% | planned |
-| 9 | Background removal | BiRefNet, CUDA autocast | `.to("cuda")` hard-coded | Not ported. Input must be RGBA (P7's SAM3 mask). Optional extra: BiRefNet via torch on MPS. | — | out of v1 |
-| 10 | DINOv3 ViT-H/16+ | transformers `DINOv3ViTModel` | runs anywhere, but torch | MLX ViT with 2D RoPE, register tokens, layer scale; start from mlx-vlm's DINOv3 in `mlx-community/sam-3d-body-dinov3-bf16` | per-layer features vs reference | planned |
-| 11 | Simplification | `pyfqmr` | CPU already | reuse `pyfqmr` as-is | — | reuse |
-| 12 | Qwen clay render | `QwenImage21Pipeline` | not needed | out of scope (research licence); caller may supply a normal map | — | out |
-| 13 | Coarse mesh | VecShape (flash-attn vecset DiT + VAE) | flash-attn | v1: user-supplied or MLX Hunyuan3D-2.1; port in M5 | orientation check in M1 | M5 |
+| 1 | Window self-attention | `flash_attn_qkvpacked_func` / `flash_attn_varlen_qkvpacked_func` | flash-attn is CUDA-only | `core/windows.py`: sort tokens by window, loop over ≤8 (+27 shifted) windows, `mx.fast.scaled_dot_product_attention` per window, B=1. No padding, no mask. | per-block outputs, fp32, worst 2.4e-6 | done |
+| 2 | Cross-attention (image) | `flash_attn_varlen_kvpacked_func` | flash-attn | One layout at batch 1, so plain SDPA | same | done |
+| 3 | Camera head cross-attn | same as 2 | flash-attn | Not ported: only used with `return_camera`, not in inference | — | skipped |
+| 4 | Voxelization | `cudavoxelize.voxelize` (`voxel_kernel.cu`) | custom kernel, one thread per triangle | `core/voxelize.py`: the same 13-axis separating-axis test, vectorised in numpy. A Metal kernel was planned but not needed: voxelising takes 6–30 s per stage, against 18 min for the whole run. Voxel `(i,j,k)` is the cube `[p, p+1/(D−1)]`, `p = idx/(D−1) − 0.5`; bbox widened by 9 voxels. | identical token sets on all 20 inputs at 512 | done |
+| 5 | Patch dilation | torch indexing in `voxelize()` | GPU tensors only | numpy; each voxel marks patches `p` and `min(p+1, D−1)` on every axis | same | done |
+| 6 | Sparse marching cubes | `sparse_mc.py` (torch `searchsorted`, `unique`) | on GPU tensors | `core/marching.py`, numpy; case table copied from scikit-image into `core/mc_cases.py` (BSD-3) | on the reference SDFs: faces identical, vertices within 1e-6, at 512 and 1024 | done |
+| 7 | Hole filling, loop building | `fillhole.cpp::build_boundary_loops1` (CPU) | C++ extension | `core/holes.py`; keeps the `edge_stat % 2` branch choice | in the marching-cubes check | done |
+| 8 | Hole filling, ear clipping | `fillhole_kernel.cu::ear_clipping_batch_kernel` | CUDA, one thread per loop | `core/holes.py`, per loop in numpy; score = turning angle + 10 if the diagonal edge exists | same | done |
+| 9 | Background removal | BiRefNet, CUDA autocast | `.to("cuda")` hard-coded | Not ported: the input must already be an RGBA cutout | — | out of scope |
+| 10 | DINOv3 ViT-H/16+ | transformers `DINOv3ViTModel` | runs anywhere, but torch | `core/dinov3.py`: MLX ViT with 2D RoPE, register tokens, layer scale | features vs reference, fp32, ≤7e-6 | done |
+| 11 | Simplification | `pyfqmr` | CPU already | `pyfqmr` as is | — | reused |
+| 12 | Qwen clay render | `QwenImage21Pipeline` | not needed | Out of scope (research licence); a normal map can be supplied as the input image | — | out of scope |
+| 13 | Coarse mesh | VecShape (vecset DiT + VAE, flash-attn) | flash-attn | `core/dinov2.py`, `vecset_dit.py`, `flow_sampler.py`, `shape_decoder.py` | blocks vs upstream torch, fp32, ≤3e-5 | done (M5) |
+| 14 | VecShape region attention | FlashVDM `attend_region` | licence, not CUDA | Dense attention over all 4,096 shape tokens (D4) | dense field vs upstream with every key kept, 1.1e-5 | replaced |
+| 15 | VecShape hierarchical grid | FlashVDM coarse-to-fine grid | licence, not CUDA | `core/surface_grid.py`: our own narrow-band refinement, 65³ → 513³ (D4) | coarse meshes vs reference; refine check in progress | replaced |
 
 ## Notes
 
@@ -46,5 +49,5 @@ github.com/DreamTechAI/Direct3D-V3). Status: **planned** until a parity test pro
   permutation-equivariant and the inverse permutation restores order, so tie order can't change
   outputs. Parity can compare token-aligned outputs directly.
 - The reference casts the timestep and latents to the context dtype (fp16) before the DiT. The MLX
-  port should do the same in the fp16 path and stay fp32 in the parity path.
+  port does the same in the fp16 path and stays fp32 in the parity path.
 - Torch and MLX RNGs differ: parity injects the reference initial latents and per-step noise.

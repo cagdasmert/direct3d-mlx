@@ -1,50 +1,105 @@
 # direct3d-mlx
 
-MLX port of [Direct3D-V3](https://huggingface.co/wushuang98/Direct3D-V3) (MIT): it refines a coarse mesh plus an RGBA image into a detailed mesh on Apple silicon. **Status: M5 (VecShape port) in progress**: photo → coarse mesh works in MLX, all MIT (dense attention and our own surface grid, D4); the 20-input check is running. M4 release prepared, not published. M3 parity passes on all 20 test inputs (`docs/parity.md`). The fp16 weights for `chmert/Direct3D-V3-mlx` are built with `python -m direct3d_mlx convert SRC DST`, and its model card is `hub/README.md`.
-How to run: `uv run python -m direct3d_mlx cutout.png --coarse coarse.obj -o mesh.glb` (`--resolution 512|1024|1536`, `--dtype fp16|bf16|fp32`, `--model-dir`/`--encoder-dir` for local snapshots, else the Hub: `chmert/Direct3D-V3-mlx`, or set `DIRECT3D_MODEL=wushuang98/Direct3D-V3` for the fp32 originals). No coarse mesh yet? `uv run python -m direct3d_mlx coarse cutout.png -o coarse.obj` makes one with VecShape (about 10 min on an M4 Pro; `wushuang98/VecShape` and `facebook/dinov2-large` from the Hub, or `--model-dir`/`--encoder-dir`).
-Worth stealing: `core/windows.py` (sparse shifted-window attention without flash-attn), `core/voxelize.py` (the CUDA triangle→voxel SAT kernel in numpy) and `core/marching.py` + `core/holes.py` (sparse marching cubes and hole filling). `docs/ops.md` lists every CUDA op and its replacement.
+Photo to detailed 3D mesh on Apple silicon: an MLX port of
+[Direct3D-V3](https://huggingface.co/wushuang98/Direct3D-V3) and its coarse-mesh stage
+[VecShape](https://huggingface.co/wushuang98/VecShape). No PyTorch, CUDA or flash-attn at run
+time. The code is MIT, like the original.
 
-Plan and PRD: `~/work/WS/hgf/I18-mlx-3d-port/S10-mlx-3d-port.md`. Decisions: `docs/decisions.md`. Test inputs: `assets/test_inputs.json` (20 RGBA images pinned to an upstream revision, not copied).
+![Input cutout, VecShape coarse mesh and the refined 1024 mesh](assets/previews/pipeline.png)
 
-## Weights
+*Example image 6 from the Direct3D-V3 repository (MIT). The coarse and refined meshes were made
+by this port in fp16; the refined mesh is shown before simplification.*
 
-Downloaded with `modelctl` to the external drive and pinned to the revisions the reference uses:
+## How it works
 
-```bash
-modelctl pull wushuang98/Direct3D-V3 --to external --revision eb07ea6f671a7424d365b41ca0119cb981c158b3 --exclude assets/teaser.png
-modelctl pull wushuang98/VecShape --to external --revision 91ce3b055dd3564e5db9f519e5a63195ce640050
-modelctl pull facebook/dinov2-large --to external   # VecShape's image encoder
-modelctl pull facebook/dinov3-vith16plus-pretrain-lvd1689m --to external   # gated: needs approved access + `hf auth login`
-```
+1. **VecShape** turns an RGBA cutout into a coarse mesh: DINOv2-L image features, a 3.8B vecset
+   diffusion transformer (50 steps), a VAE decoder and a surface grid.
+2. **Direct3D-V3** refines it: the coarse mesh is voxelised into sparse patches near its
+   surface, and a sparse diffusion transformer conditioned on DINOv3 features denoises a signed
+   distance field per patch, at 512³ and then 1024³ (1536³ is supported but untested).
+   Sparse marching cubes and hole filling give the final mesh.
 
-Nothing in the code knows where the cache is. Pass local snapshot dirs.
+## Install
 
-**1. Coarse meshes** (VecShape on the Mac; code fetched per `reference/third_party/README.md`).
-All 20 test inputs, or `--ids 2 6` for a few, or `--image x.png` for one RGBA file:
-
-```bash
-uv run --group reference python reference/make_coarse.py \
-  --manifest assets/test_inputs.json \
-  --images "$(modelctl path wushuang98/Direct3D-V3)/assets/input_imgs" \
-  --model "$(modelctl path wushuang98/VecShape)" \
-  --encoder "$(modelctl path facebook/dinov2-large)"
-```
-
-Writes `reference/out/coarse/<id>_coarse.obj` plus a `.json` with provenance and timing. Inputs
-that already have an OBJ are skipped. Defaults match upstream: 4096 latents, 50 steps, CFG 5.0,
-fp16 on MPS.
-
-Measured on the M4 Pro (48 GB), 2026-12-19: 10–24 min per input. About 9–19 min of that is
-sampling and 1–4 min is evaluating the 512³ grid; peak RSS is about 22 GB. The grid step can
-exhaust memory: 4 of 20 inputs were SIGKILLed there (exit 137) and succeeded when rerun. Run one
-id per process and loop until every OBJ exists; finished inputs are skipped.
-
-**2. Direct3D-V3 reference dumps** (needs DINOv3):
+Python 3.12 on an Apple silicon Mac:
 
 ```bash
-uv run --group reference python reference/dump_reference.py \
-  --model "$(modelctl path wushuang98/Direct3D-V3)" \
-  --encoder "$(modelctl path facebook/dinov3-vith16plus-pretrain-lvd1689m)" \
-  --image "$(modelctl path wushuang98/Direct3D-V3)/assets/input_imgs/6.png" \
-  --coarse reference/out/coarse/6_coarse.obj
+git clone <this repo> && cd direct3d-mlx
+uv sync
 ```
+
+The models download from the Hugging Face Hub on first use, about 30 GB in all.
+**DINOv3 is gated:** accept its licence at
+[facebook/dinov3-vith16plus-pretrain-lvd1689m](https://huggingface.co/facebook/dinov3-vith16plus-pretrain-lvd1689m),
+then run `hf auth login`.
+
+## Use
+
+The input is an RGBA image with the background already removed (any background remover works).
+
+```bash
+# photo → mesh: VecShape coarse mesh, then the 512 → 1024 refine
+uv run direct3d-mlx cutout.png -o mesh.glb
+
+# keep the coarse mesh too, or refine a coarse mesh you already have
+uv run direct3d-mlx cutout.png -o mesh.glb --save-coarse coarse.obj
+uv run direct3d-mlx cutout.png -o mesh.glb --coarse coarse.obj
+
+# only the coarse mesh
+uv run direct3d-mlx coarse cutout.png -o coarse.obj
+```
+
+Useful options: `--resolution 512|1024|1536`, `--dtype fp16|bf16|fp32`, `--seed`,
+`--target-faces` (default 2M, 0 keeps all), and `--model-dir`, `--encoder-dir`,
+`--vecshape-dir`, `--dinov2-dir` to use local snapshots instead of the Hub. `--help` lists the
+rest. From Python, `direct3d_mlx.coarse_mesh` and `direct3d_mlx.generate` do the same (see the
+package docstring).
+
+On an M4 Pro (48 GB), in fp16: about 10 min for the coarse mesh and 18 min for the 512 → 1024
+refine. The refine peaks at 8–14 GB; one model is in memory at a time.
+
+## How close is it to the original?
+
+Measured against the original PyTorch code (see [docs/parity.md](docs/parity.md)):
+
+- **Every block** (DINOv3, each transformer block, the decoder, DINOv2, the VecShape DiT and
+  decoder) matches in fp32 to a relative error of 1e-6 to 3e-5.
+- **The refine**, on 20 test images in fp16, 1024 output: Chamfer-L1 mean 4.7e-4, F@0.005 mean
+  0.9993, worst 0.9978. Almost all of that difference is sampling, not rounding: with identical
+  inputs to the 1024 stage, fp16 costs about 5e-6.
+- **The coarse stage** uses dense attention and its own surface grid instead of two parts of
+  upstream VecShape that are under a more restrictive licence (see Licences). The coarse mesh
+  therefore differs a little from upstream's. Checking what that does to the final mesh across
+  the 20 images is in progress. So far: on two images, the final 1024 mesh built from our coarse
+  mesh is Chamfer-L1 1.5e-3 and 2.1e-3 from the original's. For scale, refining the original's
+  own coarse mesh with different noise lands 1.2e-3 away (one image).
+
+Tested only on an M4 Pro with 48 GB.
+
+## Code worth reusing
+
+Each needs only numpy or MLX (plus the package's exception types, and `marching.py` its two
+sibling modules):
+
+- `core/windows.py`: sparse shifted-window attention without flash-attn.
+- `core/voxelize.py`: the CUDA triangle-to-voxel separating-axis kernel, in numpy.
+- `core/marching.py` and `core/holes.py`: sparse marching cubes and hole filling.
+- `core/surface_grid.py`: narrow-band evaluation of an implicit field on a fine lattice
+  (plus scikit-image for the final marching cubes).
+
+[docs/ops.md](docs/ops.md) lists every CUDA operation of the original and what replaces it.
+
+## Licences
+
+- This code: MIT ([LICENSE](LICENSE)), as are the Direct3D-V3 and VecShape weights it loads.
+- DINOv3: Meta's DINOv3 licence. DINOv2: Apache-2.0. Both are downloaded, not redistributed.
+- Upstream VecShape's own code includes two parts under the Tencent Hunyuan FlashVDM Community
+  License, which grants no rights in the EU, UK or South Korea. This port does not use them
+  ([docs/decisions.md](docs/decisions.md), D4).
+- `core/mc_cases.py` is the marching-cubes case table from scikit-image (BSD-3-Clause; notice in
+  the file).
+
+## Development
+
+`uv run pytest` (fast tests), `uv run ruff check`, `uv run mypy src`. The reference harness
+that produced the parity numbers is described in [docs/reference.md](docs/reference.md).
