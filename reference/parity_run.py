@@ -6,8 +6,12 @@ the mesh before simplification with `stage{S}/vertices`, `stage{S}/faces`: Chamf
 both directions' mean nearest distance) and F-score at 0.005, from area-weighted surface
 samples, in the shared [-0.5, 0.5]³ frame.
 
+Distances are point-to-triangle (`point_to_mesh`), so identical meshes score 0 instead of the
+point-sampling floor (~1e-3 at 500k samples point-to-point).
+
 Writes `<out>/<id>.npz` (meshes per stage) and `<out>/<id>.json` (metrics, timings, memory);
-skips ids whose JSON exists unless `--force`.
+skips ids whose JSON exists unless `--force`. `--rescore` recomputes the metrics of existing
+outputs from their saved meshes.
 """
 
 from __future__ import annotations
@@ -60,20 +64,76 @@ def surface_samples(v: np.ndarray, f: np.ndarray, n: int, seed: int) -> np.ndarr
     return t[:, 0] + u[:, None] * (t[:, 1] - t[:, 0]) + w[:, None] * (t[:, 2] - t[:, 0])
 
 
+def closest_on_triangles(p: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray) -> np.ndarray:
+    """Closest points on triangles `abc` to points `p` (all `[..., 3]`; Ericson, RTCD 5.1.5)."""
+
+    def dot(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return np.einsum("...i,...i->...", x, y)[..., None]
+
+    ab, ac, ap, bp, cp = b - a, c - a, p - a, p - b, p - c
+    d1, d2, d3, d4, d5, d6 = (
+        dot(ab, ap),
+        dot(ac, ap),
+        dot(ab, bp),
+        dot(ac, bp),
+        dot(ab, cp),
+        dot(ac, cp),
+    )
+    va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        denom = va + vb + vc
+        out = a + ab * (vb / denom) + ac * (vc / denom)  # inside the face
+        bc_w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+        out = np.where((va <= 0) & (d4 - d3 >= 0) & (d5 - d6 >= 0), b + (c - b) * bc_w, out)
+        out = np.where((vb <= 0) & (d2 >= 0) & (d6 <= 0), a + ac * (d2 / (d2 - d6)), out)
+        out = np.where((d6 >= 0) & (d5 <= d6), c, out)
+        out = np.where((vc <= 0) & (d1 >= 0) & (d3 <= 0), a + ab * (d1 / (d1 - d3)), out)
+        out = np.where((d3 >= 0) & (d4 <= d3), b, out)
+        out = np.where((d1 <= 0) & (d2 <= 0), a, out)
+    bad = ~np.isfinite(out).all(-1)  # degenerate triangles: fall back to the nearest corner
+    if bad.any():
+        p, a, b, c = (np.broadcast_to(x, out.shape) for x in (p, a, b, c))
+        corners = np.stack([a[bad], b[bad], c[bad]], -2)
+        pick = np.linalg.norm(corners - p[bad][..., None, :], axis=-1).argmin(-1)
+        out[bad] = np.take_along_axis(corners, pick[..., None, None], -2)[..., 0, :]
+    return out
+
+
+def point_to_mesh(
+    points: np.ndarray, v: np.ndarray, f: np.ndarray, *, k: int = 16, chunk: int = 100_000
+) -> np.ndarray:
+    """Distance from each point to the nearest of the `k` triangles with the closest centroids.
+
+    Exact when the nearest triangle is among those candidates, which holds for marching-cubes
+    meshes (small, even triangles); otherwise an upper bound.
+    """
+    tri = v[f].astype(np.float64)
+    tree = cKDTree(tri.mean(1))
+    out = np.empty(len(points))
+    for start in range(0, len(points), chunk):
+        p = points[start : start + chunk]
+        _, idx = tree.query(p, k=k, workers=-1)
+        t = tri[idx]  # [n, k, 3, 3]
+        q = closest_on_triangles(p[:, None], t[:, :, 0], t[:, :, 1], t[:, :, 2])
+        out[start : start + chunk] = np.linalg.norm(q - p[:, None], axis=-1).min(1)
+    return out
+
+
 def compare(
     v: np.ndarray, f: np.ndarray, rv: np.ndarray, rf: np.ndarray, *, n: int, tau: float
 ) -> dict[str, float]:
+    """Chamfer-L1 and F-score from point-to-surface distances of `n` samples per side."""
     if len(f) == len(rf) and np.array_equal(f, rf) and np.allclose(v, rv, atol=1e-6):
         return {"chamfer_l1": 0.0, "f_score": 1.0, "precision": 1.0, "recall": 1.0}
-    ours, ref = surface_samples(v, f, n, 0), surface_samples(rv, rf, n, 1)
-    d_ours = cKDTree(ref).query(ours, workers=-1)[0]
-    d_ref = cKDTree(ours).query(ref, workers=-1)[0]
+    d_ours = point_to_mesh(surface_samples(v, f, n, 0), rv, rf)
+    d_ref = point_to_mesh(surface_samples(rv, rf, n, 1), v, f)
     p, r = float((d_ours < tau).mean()), float((d_ref < tau).mean())
     return {
         "chamfer_l1": float((d_ours.mean() + d_ref.mean()) / 2),
         "f_score": 2 * p * r / (p + r) if p + r else 0.0,
         "precision": p,
         "recall": r,
+        "max_distance": float(max(d_ours.max(), d_ref.max())),
     }
 
 
@@ -128,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--samples", type=int, default=500_000)
     p.add_argument("--tau", type=float, default=0.005)
     p.add_argument("--force", action="store_true")
+    p.add_argument("--rescore", action="store_true", help="recompute metrics of saved outputs")
     args = p.parse_args(argv)
     args.out = args.out or ROOT / f"reference/out/mlx/{args.dtype}"
     args.out.mkdir(parents=True, exist_ok=True)
@@ -136,6 +197,22 @@ def main(argv: list[str] | None = None) -> int:
         if args.ids
         else [e["id"] for e in json.loads((ROOT / "assets/test_inputs.json").read_text())["inputs"]]
     )
+    if args.rescore:
+        for name in map(str, ids):
+            target = args.out / f"{name}.json"
+            if not target.exists():
+                continue
+            result = json.loads(target.read_text())
+            ours, ref = np.load(args.out / f"{name}.npz"), np.load(args.ref / f"{name}.npz")
+            for stage, entry in result["stages"].items():
+                key = f"stage{stage}"
+                entry.update(compare(ours[f"{key}/vertices"], ours[f"{key}/faces"],
+                                     ref[f"{key}/vertices"], ref[f"{key}/faces"],
+                                     n=args.samples, tau=args.tau))  # fmt: skip
+                c, fs, mx_d = entry["chamfer_l1"], entry["f_score"], entry["max_distance"]
+                print(f"{name} {stage}: chamfer {c:.2e} F {fs:.6f} max {mx_d:.2e}", flush=True)
+            target.write_text(json.dumps(result, indent=2))
+        return 0
     model_dir = modelctl_path("wushuang98/Direct3D-V3")
     encoder = load_image_encoder(
         modelctl_path("facebook/dinov3-vith16plus-pretrain-lvd1689m"), dtype=DTYPES[args.dtype]

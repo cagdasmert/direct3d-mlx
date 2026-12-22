@@ -49,3 +49,59 @@ whether or not that call is skipped. Without CFG they stay under 1e-4
 **Marching cubes plus hole filling**, on the reference SDFs: faces identical and vertices within
 1e-6 at 512 (threshold 0.1, 2.27M faces) and 1024 (threshold 0.0, 10.8M faces). numpy on the
 CPU takes 3.6 s at 512 and 16.3 s at 1024, against 5.2 s and 21.7 s for the torch MPS reference.
+
+## M3: full cascade (512 → 1024), mesh against mesh
+
+`reference/parity_run.py` runs `pipeline.generate` with each reference's noise replayed and
+compares each stage's mesh (before simplification) with the reference mesh. Chamfer-L1 is the
+mean of both directions' mean point-to-triangle distance from 500k area-weighted samples per
+side. F-score uses τ = 0.005. Everything is in the shared [-0.5, 0.5]³ frame. Proposed bar at
+1024: Chamfer-L1 ≤ 1e-3 and F ≥ 0.95.
+
+Input 2, MLX fp32 (2026-12-21):
+
+| Stage | Faces MLX / ref | Chamfer-L1 | F@0.005 | Max distance | MLX time | torch MPS time |
+|---|---|---|---|---|---|---|
+| 512 | 2,271,776 / 2,271,784 | 1.8e-7 | 1.000000 | 2.9e-3 | 178 s | 223 s |
+| 1024 | 10,832,210 / 10,832,226 | 1.8e-6 | 1.000000 | 1.4e-3 | 1,415 s | 1,684 s |
+
+Whole run 26.5 min against 32 min for the reference; peak MLX memory 17.5 GB.
+
+### All 20 inputs, MLX fp16 (2026-12-22)
+
+| Input | 512 Chamfer | 1024 tokens MLX / ref | 1024 faces MLX / ref | 1024 Chamfer | 1024 F@0.005 | 1024 max distance | Run min MLX / ref | Peak MLX GB |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 8.3e-06 | 61,564 / 61,567 | 7.29M / 7.27M | 4.4e-04 | 0.9997 | 9.7e-03 | 18.3 / 27.9 | 11.0 |
+| 2 | 7.1e-06 | 60,769 / 60,795 | 10.50M / 10.83M | 4.4e-04 | 0.9998 | 7.3e-03 | 20.5 / 31.8 | 11.9 |
+| 6 | 1.2e-05 | 55,555 / 55,550 | 8.22M / 8.05M | 4.9e-04 | 0.9986 | 8.4e-03 | 19.0 / 28.7 | 10.4 |
+| 10 | 1.3e-05 | 53,332 / 53,342 | 7.79M / 7.99M | 5.2e-04 | 0.9992 | 1.1e-02 | 16.9 / 25.7 | 10.1 |
+| 11 | 9.0e-06 | 80,785 / 80,793 | 10.08M / 10.28M | 4.3e-04 | 0.9995 | 8.4e-03 | 26.4 / 40.3 | 13.2 |
+| 16 | 1.4e-05 | 59,983 / 60,000 | 11.76M / 11.56M | 5.7e-04 | 0.9988 | 1.7e-02 | 21.9 / 33.0 | 10.8 |
+| 20 | 1.1e-05 | 71,677 / 71,684 | 11.70M / 11.63M | 5.1e-04 | 0.9978 | 1.7e-02 | 22.5 / 34.3 | 12.2 |
+| 30 | 9.7e-06 | 38,917 / 38,925 | 5.12M / 5.18M | 4.6e-04 | 0.9996 | 7.9e-03 | 11.7 / 19.7 | 8.5 |
+| 41 | 8.7e-06 | 43,585 / 43,602 | 6.30M / 6.24M | 4.7e-04 | 0.9989 | 7.7e-03 | 13.3 / 20.1 | 9.1 |
+| 42 | 7.0e-06 | 78,566 / 78,578 | 8.89M / 9.49M | 3.7e-04 | 0.9999 | 7.3e-03 | 24.8 / 55.5 | 13.1 |
+| 43 | 1.6e-05 | 52,980 / 52,969 | 6.80M / 6.84M | 4.6e-04 | 0.9989 | 2.5e-02 | 18.2 / 27.6 | 10.1 |
+| 44 | 1.0e-05 | 69,315 / 69,333 | 9.18M / 9.56M | 4.5e-04 | 0.9992 | 9.8e-03 | 23.6 / 35.9 | 11.8 |
+| 68 | 9.1e-06 | 54,360 / 54,384 | 7.21M / 7.14M | 4.8e-04 | 0.9990 | 1.4e-02 | 18.3 / 33.1 | 10.2 |
+| 78 | 1.3e-05 | 33,810 / 33,791 | 5.85M / 5.81M | 5.4e-04 | 0.9990 | 9.0e-03 | 10.3 / 15.6 | 8.3 |
+| 79 | 1.2e-05 | 56,619 / 56,630 | 8.61M / 8.62M | 5.0e-04 | 0.9993 | 8.8e-03 | 18.0 / 28.1 | 10.3 |
+| 80 | 9.6e-06 | 53,361 / 53,299 | 6.28M / 6.32M | 4.6e-04 | 0.9999 | 6.9e-03 | 16.7 / 30.1 | 10.1 |
+| 81 | 7.2e-06 | 48,456 / 48,450 | 5.85M / 5.88M | 3.4e-04 | 0.9998 | 8.9e-03 | 14.1 / 21.7 | 10.4 |
+| 88 | 1.7e-05 | 75,542 / 75,553 | 13.46M / 13.32M | 5.8e-04 | 0.9991 | 9.6e-03 | 23.6 / 35.7 | 13.8 |
+| 89 | 1.3e-05 | 37,272 / 37,279 | 3.75M / 3.75M | 4.2e-04 | 0.9993 | 9.4e-03 | 10.4 / 15.6 | 8.3 |
+| 90 | 9.7e-06 | 33,193 / 33,196 | 4.15M / 4.17M | 4.5e-04 | 0.9997 | 7.6e-03 | 9.2 / 21.4 | 8.1 |
+
+**Bar met on all 20.** 1024 Chamfer-L1: mean 4.7e-4, worst 5.8e-4 (input 88). F@0.005: mean 0.9993,
+worst 0.9978 (input 20). At 512 every input has the reference's exact token set, Chamfer
+7e-6 to 1.7e-5 and F ≥ 0.9999.
+
+**Why 1024 is ~40× worse than 512.** The fp16 512 mesh differs from the reference by a few
+hundredths of a voxel, so voxelising it for 1024 adds or drops 3 to 62 of ~60k tokens
+(no input matched exactly). Noise is drawn as one `[tokens, …]` tensor, so every token after the
+first difference gets a different noise row and that region is a different sample. The 1024
+numbers therefore measure sampling variation more than fp16 error; the fp32 run above, with
+identical tokens, scores 1.8e-6.
+
+**Speed.** fp16 MLX is 1.6× faster than the torch MPS reference end to end (sampling 1.61× at
+512, 1.68× at 1024). Peak MLX memory 8.1–13.8 GB, so 1024 fits comfortably in 36 GB.
