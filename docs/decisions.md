@@ -52,3 +52,22 @@ repos and `DIRECT3D_MODEL=wushuang98/Direct3D-V3` gives fp32. Each file's metada
 originals (checked for all three stages, 2026-12-22). There is no 8-bit build. fp16 already meets
 the M3 bar, and quantising has not been measured. The CLI downloads only the stages a run
 needs.
+
+## D4 — VecShape ships MIT only: no FlashVDM code (2026-12-22)
+
+**Decision (Cagdas, resolving D2):** option (b). The MLX VecShape port includes neither FlashVDM-derived
+piece:
+- **Region attention → dense attention.** Every field query attends to all 4,096 shape features.
+  This changes the field slightly from upstream (see parity.md, M5) and makes the field's
+  attention about 3× as expensive.
+- **Hierarchical grid → our own narrow-band refinement** (`core/surface_grid.py`), written
+  independently. It is not a clean-room rewrite, because upstream's version was read while
+  porting the MIT parts. It implements the same general idea (evaluate a coarse lattice, refine
+  only near the surface) with its own structure and parameters.
+
+**Why:** the whole port stays MIT and can be published anywhere. Exact parity with upstream's
+coarse meshes is not needed, because Direct3D-V3 recentres and rescales the coarse mesh and
+uses it only to pick the sparse tokens.
+
+**Consequence:** the M5 coarse meshes are compared with the reference coarse meshes by Chamfer
+distance, and then by what the Direct3D refine produces from them, not bit for bit.

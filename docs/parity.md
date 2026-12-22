@@ -133,3 +133,24 @@ Upstream's region attention, which keeps the top third of the keys per region (F
 against dense attention on the same random latents: mean |Δ| 0.13 and sign changes at 0.22% of
 points. Random latents are not a real shape, so this only shows that the two differ. It is not
 the effect on a mesh.
+
+### Coarse mesh, input 2 (MLX fp16, 2026-12-22)
+
+`reference/coarse_parity_run.py` replays the reference noise and runs `pipeline.coarse_mesh`. It
+uses dense attention and our own narrow-band grid (D4): a 65³ lattice refined three times to 513³.
+The mesh is compared with the reference coarse OBJ in upstream's frame.
+
+| | MLX fp16 | Reference (torch MPS fp16) |
+|---|---|---|
+| Chamfer-L1 / F@0.005 / max distance | 1.4e-3 / 0.971 / 3.8e-2 | — |
+| Faces | 2,411,810 | 2,338,738 |
+| Sampling, 50 steps | 527 s | 561 s |
+| Field evaluation | 79 s (6.8M queries) | 179 s |
+| Whole run | 607 s | 751 s |
+| Peak memory | 22.6 GB (MLX; while loading the fp32 DiT) | 21.7 GB (RSS) |
+
+These coordinates are in VecShape's [-1.01, 1.01]³ frame, twice the size of Direct3D's.
+Direct3D-V3 recentres and rescales the coarse mesh before voxelising it. Voxelised for the 512
+stage, our mesh gives 13,798 tokens against the reference mesh's 13,825; 13,461 are shared
+(IoU 0.95). The refine therefore starts from a slightly different token set, so its result is
+compared by Chamfer distance, not exactly.

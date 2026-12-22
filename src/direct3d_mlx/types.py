@@ -162,6 +162,16 @@ class FlowSamplingConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class CoarseResult:
+    """A VecShape coarse mesh (before simplification) and where its time went."""
+
+    vertices: np.ndarray
+    faces: np.ndarray
+    queries: int
+    seconds: dict[str, float]
+
+
+@dataclass(frozen=True, slots=True)
 class StageResult:
     """One cascade stage's mesh (before simplification) and where its time went."""
 

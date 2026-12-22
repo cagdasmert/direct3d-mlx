@@ -20,16 +20,19 @@ from direct3d_mlx.core.autocast import linear_parameters
 from direct3d_mlx.core.dinov2 import DINOv2, low_precision_parameters
 from direct3d_mlx.core.dinov3 import DINOv3
 from direct3d_mlx.core.dit import SparseDiT
-from direct3d_mlx.core.image_prep import encoder_pixels
+from direct3d_mlx.core.flow_sampler import sample_velocity
+from direct3d_mlx.core.image_prep import encoder_pixels, vecshape_pixels
 from direct3d_mlx.core.layers import TokenLayout, token_layout
 from direct3d_mlx.core.marching import sparse_marching_cubes
 from direct3d_mlx.core.sampler import mlx_noise, sample_x0
 from direct3d_mlx.core.shape_decoder import ShapeVAEDecoder
+from direct3d_mlx.core.surface_grid import extract_surface, sample_field
 from direct3d_mlx.core.vecset_dit import VecSetDiT
 from direct3d_mlx.core.voxelize import mesh_patches
 from direct3d_mlx.errors import WeightMismatchError
 from direct3d_mlx.io.weights import check_one_to_one, read_safetensors
 from direct3d_mlx.types import (
+    CoarseResult,
     Dinov2Config,
     FlowSamplingConfig,
     MeshResult,
@@ -152,6 +155,67 @@ def load_vecshape(model_dir: Path, *, dtype: mx.Dtype = mx.float16) -> VecShapeM
         latent_shift=float(vae["latent_shift"]),
         mesh=dict(vae["mesh"]),
     )
+
+
+def coarse_mesh(
+    rgba: np.ndarray,
+    *,
+    models: VecShapeModels,
+    encoder: DINOv2,
+    seed: int,
+    latents: mx.array | None = None,
+    steps: int | None = None,
+    levels: int = 3,
+    on_step: Callable[[int, int], None] | None = None,
+) -> CoarseResult:
+    """RGBA cutout → VecShape coarse mesh in `[-bounds, bounds]³` (before simplification).
+
+    `latents` (float32 `[1, num_latents, latent_dim]`) replaces the seeded MLX draw, e.g. to
+    replay upstream's torch noise. The field is sampled on a 65³ lattice refined `levels` times
+    near the surface (3 gives 513³). `on_step(done, total)` reports sampling progress.
+    """
+    seconds: dict[str, float] = {}
+    t0 = time.perf_counter()
+    context = encoder(mx.array(vecshape_pixels(rgba, image_size=models.image_size)))
+    mx.eval(context)
+    seconds["encode"] = time.perf_counter() - t0
+
+    sampling = models.sampling
+    if latents is None:
+        shape = (1, sampling.num_latents, models.dit.config.latent_dim)
+        latents = mx.random.normal(shape, dtype=mx.float32, key=mx.random.key(seed))
+    t0 = time.perf_counter()
+    latents = sample_velocity(
+        models.dit,
+        latents,
+        context,
+        steps=steps or sampling.steps,
+        guidance_scale=sampling.guidance_scale,
+        training_timesteps=sampling.training_timesteps,
+        on_step=on_step,
+    )
+    seconds["sample"] = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    features = models.decoder((1.0 / models.latent_scale) * latents + models.latent_shift)
+    keys = models.decoder.field.keys(features)
+    mx.eval(keys)
+
+    def field(points: np.ndarray) -> np.ndarray:
+        values = models.decoder.field(mx.array(points)[None], keys)
+        return np.array(mx.tanh(values[0].astype(mx.float32)))
+
+    bounds = float(models.mesh["bounds"])
+    evaluated: list[int] = []
+    grid = sample_field(
+        field, bounds=bounds, levels=levels, on_level=lambda _l, _n, k: evaluated.append(k)
+    )
+    seconds["field"] = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    vertices, faces = extract_surface(grid, bounds=bounds, level=float(models.mesh["iso_level"]))
+    seconds["mc"] = time.perf_counter() - t0
+    log.info("coarse: %d field queries, %d faces", sum(evaluated), len(faces))
+    return CoarseResult(vertices=vertices, faces=faces, queries=sum(evaluated), seconds=seconds)
 
 
 def generate(

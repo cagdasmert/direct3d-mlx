@@ -14,12 +14,29 @@ from mlx.utils import tree_flatten
 from PIL import Image
 
 from direct3d_mlx.cli import main
+from direct3d_mlx.core.dinov2 import DINOv2
 from direct3d_mlx.core.dinov3 import DINOv3
 from direct3d_mlx.core.dit import SparseDiT
+from direct3d_mlx.core.shape_decoder import ShapeVAEDecoder
+from direct3d_mlx.core.vecset_dit import VecSetDiT
+from direct3d_mlx.errors import EmptyVolumeError
 from direct3d_mlx.io.hub import denoiser_files
 from direct3d_mlx.io.images import read_rgba
-from direct3d_mlx.pipeline import generate, load_denoiser, load_image_encoder
-from direct3d_mlx.types import DenoiserConfig, ViTConfig
+from direct3d_mlx.pipeline import (
+    coarse_mesh,
+    generate,
+    load_denoiser,
+    load_dinov2,
+    load_image_encoder,
+    load_vecshape,
+)
+from direct3d_mlx.types import (
+    DenoiserConfig,
+    Dinov2Config,
+    ShapeDecoderConfig,
+    VecSetDiTConfig,
+    ViTConfig,
+)
 
 STAGES = (32, 64)
 VIT = ViTConfig(
@@ -120,3 +137,45 @@ def test_denoiser_files_only_fetches_requested_stages() -> None:
     assert denoiser_files((512, 1024)) == (
         "config.json", "model_index.json", "shape_transformers_512/*", "shape_transformers_1024/*",
     )  # fmt: skip
+
+
+def test_coarse_mesh_end_to_end_on_tiny_vecshape(tmp_path: Path) -> None:
+    mx.random.seed(3)
+    dit_cfg = VecSetDiTConfig(latent_dim=8, width=32, context_width=16, heads=2, depth=3,
+                              mlp_ratio=2)  # fmt: skip
+    vae_arch = dict(latent_dim=8, width=32, heads=2, depth=1, mlp_ratio=2, num_frequencies=2)
+    for sub, model, config in (
+        ("dit", VecSetDiT(dit_cfg), asdict(dit_cfg)),
+        ("vae_decoder", ShapeVAEDecoder(ShapeDecoderConfig(**vae_arch)), {  # type: ignore[arg-type]
+            "architecture": vae_arch, "latent_scale": 0.5, "latent_shift": 0.0,
+            "mesh": {"bounds": 1.01, "iso_level": 0.0},
+        }),
+    ):  # fmt: skip
+        (tmp_path / "vs" / sub).mkdir(parents=True)
+        (tmp_path / "vs" / sub / "config.json").write_text(json.dumps(config))
+        _save(model, tmp_path / "vs" / sub / "model.safetensors")
+    index = {"dit": "dit", "vae_decoder": "vae_decoder",
+             "conditioning": {"model": "x", "image_size": 28},
+             "sampling": {"num_latents": 6, "steps": 3, "guidance_scale": 2.0,
+                          "training_timesteps": 1000}}  # fmt: skip
+    (tmp_path / "vs" / "model_index.json").write_text(json.dumps(index))
+    dino = {"hidden_size": 16, "num_attention_heads": 2, "num_hidden_layers": 2, "patch_size": 14,
+            "image_size": 28, "layer_norm_eps": 1e-6, "mlp_ratio": 2, "qkv_bias": True}  # fmt: skip
+    (tmp_path / "dino").mkdir()
+    (tmp_path / "dino" / "config.json").write_text(json.dumps(dino))
+    _save(DINOv2(Dinov2Config(**dino)), tmp_path / "dino" / "model.safetensors")
+
+    models = load_vecshape(tmp_path / "vs", dtype=mx.float16)
+    assert models.dit.x_embedder.weight.dtype == mx.float16
+    assert models.dit.layers[0].norm0.weight.dtype == mx.float32  # norms stay fp32 (autocast)
+    rgba = np.zeros((40, 30, 4), np.uint8)
+    rgba[5:35, 5:25] = 200
+    seen: list[tuple[int, int]] = []
+    try:
+        result = coarse_mesh(rgba, models=models, encoder=load_dinov2(tmp_path / "dino"),
+                             seed=0, levels=1, on_step=lambda *a: seen.append(a))  # fmt: skip
+    except EmptyVolumeError:
+        pytest.skip("random field has no surface")  # the composition still ran end to end
+    assert seen == [(1, 3), (2, 3), (3, 3)]
+    assert len(result.faces) and np.abs(result.vertices).max() <= 1.01 + 1e-6
+    assert set(result.seconds) == {"encode", "sample", "field", "mc"}
