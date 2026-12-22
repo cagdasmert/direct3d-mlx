@@ -1,6 +1,6 @@
 # direct3d-mlx
 
-MLX port of [Direct3D-V3](https://huggingface.co/wushuang98/Direct3D-V3) (MIT): it refines a coarse mesh plus an RGBA image into a detailed mesh on Apple silicon. **Status: M4, release prepared.** M3 parity passes on all 20 test inputs (`docs/parity.md`). The fp16 weights for `chmert/Direct3D-V3-mlx` are built with `python -m direct3d_mlx convert SRC DST`, and its model card is `hub/README.md`.
+MLX port of [Direct3D-V3](https://huggingface.co/wushuang98/Direct3D-V3) (MIT): it refines a coarse mesh plus an RGBA image into a detailed mesh on Apple silicon. **Status: M5 (VecShape port) started**: DINOv2, the DiT, the sampler and the decoder match upstream; mesh extraction waits on the licence decision (D2). M4 release prepared, not published. M3 parity passes on all 20 test inputs (`docs/parity.md`). The fp16 weights for `chmert/Direct3D-V3-mlx` are built with `python -m direct3d_mlx convert SRC DST`, and its model card is `hub/README.md`.
 How to run: `uv run python -m direct3d_mlx cutout.png --coarse coarse.obj -o mesh.glb` (`--resolution 512|1024|1536`, `--dtype fp16|bf16|fp32`, `--model-dir`/`--encoder-dir` for local snapshots, else the Hub: `chmert/Direct3D-V3-mlx`, or set `DIRECT3D_MODEL=wushuang98/Direct3D-V3` for the fp32 originals).
 Worth stealing: `core/windows.py` (sparse shifted-window attention without flash-attn), `core/voxelize.py` (the CUDA triangle→voxel SAT kernel in numpy) and `core/marching.py` + `core/holes.py` (sparse marching cubes and hole filling). `docs/ops.md` lists every CUDA op and its replacement.
 

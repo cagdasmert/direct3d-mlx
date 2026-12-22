@@ -110,3 +110,26 @@ in the cascade comes from the token-set change.
 
 **Speed.** fp16 MLX is 1.6× faster than the torch MPS reference end to end (sampling 1.61× at
 512, 1.68× at 1024). Peak MLX memory 8.1–13.8 GB, so 1024 fits comfortably in 36 GB.
+
+## M5: VecShape blocks (2026-12-22)
+
+`tests/reference/test_vecshape_upstream.py` compares each piece with upstream VecShape
+(`d92b1cb`) on tiny random configs. It covers image prep, DINOv2, a DiT forward, the sampler
+with and without CFG, the decoder and the field. All pass at 1e-4. The field test uses upstream's
+region attention with `key_divisor=1`, which keeps every key and so is plain dense attention.
+
+`tests/parity/test_vecshape_parity.py` uses the released weights, input 2 for DINOv2, and the
+upstream torch modules on the CPU in fp32:
+
+| Block | Max relative error |
+|---|---|
+| DINOv2-L, MLX fp32 | 1.0e-5 |
+| DINOv2-L, MLX fp16 (Linear weights fp16, norms fp32, as under autocast) | 1.9e-3 |
+| DiT forward, 4,096 random latents, t = 0.5 | 2.9e-5 |
+| VAE decoder transformer, 4,096 random latents | 5.4e-6 |
+| Field at 20k random points, dense attention | 1.1e-5 |
+
+Upstream's region attention, which keeps the top third of the keys per region (FlashVDM),
+against dense attention on the same random latents: mean |Δ| 0.13 and sign changes at 0.22% of
+points. Random latents are not a real shape, so this only shows that the two differ. It is not
+the effect on a mesh.

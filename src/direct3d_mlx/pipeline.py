@@ -7,24 +7,38 @@ import json
 import logging
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import mlx.core as mx
 import mlx.nn as nn
 import numpy as np
 from mlx.utils import tree_flatten
 
+from direct3d_mlx.core.autocast import linear_parameters
+from direct3d_mlx.core.dinov2 import DINOv2, low_precision_parameters
 from direct3d_mlx.core.dinov3 import DINOv3
 from direct3d_mlx.core.dit import SparseDiT
 from direct3d_mlx.core.image_prep import encoder_pixels
 from direct3d_mlx.core.layers import TokenLayout, token_layout
 from direct3d_mlx.core.marching import sparse_marching_cubes
 from direct3d_mlx.core.sampler import mlx_noise, sample_x0
+from direct3d_mlx.core.shape_decoder import ShapeVAEDecoder
+from direct3d_mlx.core.vecset_dit import VecSetDiT
 from direct3d_mlx.core.voxelize import mesh_patches
 from direct3d_mlx.errors import WeightMismatchError
 from direct3d_mlx.io.weights import check_one_to_one, read_safetensors
-from direct3d_mlx.types import MeshResult, StageConfig, StageResult, ViTConfig
+from direct3d_mlx.types import (
+    Dinov2Config,
+    FlowSamplingConfig,
+    MeshResult,
+    ShapeDecoderConfig,
+    StageConfig,
+    StageResult,
+    VecSetDiTConfig,
+    ViTConfig,
+)
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +81,77 @@ def _load_strict(model: nn.Module, path: Path, dtype: mx.Dtype) -> None:
     model.load_weights(list(tensors.items()), strict=True)
     model.eval()
     mx.eval(model.parameters())
+
+
+def _load_autocast(model: nn.Module, path: Path, dtype: mx.Dtype, low: set[str]) -> None:
+    """Load every tensor one to one; `low` names take `dtype`, the rest stay float32 (autocast)."""
+    tensors = read_safetensors(path)
+    params = cast("list[tuple[str, mx.array]]", tree_flatten(model.parameters()))
+    check_one_to_one({k: tuple(v.shape) for k, v in params}, tensors, source=str(path))
+    model.load_weights(
+        [(k, v.astype(dtype if k in low else mx.float32)) for k, v in tensors.items()], strict=True
+    )
+    model.eval()
+    mx.eval(model.parameters())
+
+
+def load_dinov2(model_dir: Path, *, dtype: mx.Dtype = mx.float16) -> DINOv2:
+    """DINOv2 from a Hugging Face snapshot dir; matmul weights in `dtype`, the rest float32."""
+    model = DINOv2(Dinov2Config.from_dict(json.loads((model_dir / "config.json").read_text())))
+    _load_autocast(model, model_dir / "model.safetensors", dtype, low_precision_parameters(model))
+    return model
+
+
+@dataclass(frozen=True)
+class VecShapeModels:
+    """VecShape's DiT and VAE decoder with the settings from its `model_index.json`."""
+
+    dit: VecSetDiT
+    decoder: ShapeVAEDecoder
+    sampling: FlowSamplingConfig
+    image_size: int
+    latent_scale: float
+    latent_shift: float
+    mesh: dict[str, Any]
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        raise WeightMismatchError(f"{path}: missing; is this a VecShape snapshot?")
+    data: dict[str, Any] = json.loads(path.read_text())
+    return data
+
+
+def load_shape_decoder(model_dir: Path, *, dtype: mx.Dtype = mx.float16) -> ShapeVAEDecoder:
+    """VecShape's VAE decoder alone, from the snapshot dir (Linear weights in `dtype`)."""
+    index = _read_json(model_dir / "model_index.json")
+    vae_dir = model_dir / index["vae_decoder"]
+    vae = _read_json(vae_dir / "config.json")
+    decoder = ShapeVAEDecoder(ShapeDecoderConfig(**vae["architecture"]))
+    _load_autocast(decoder, vae_dir / "model.safetensors", dtype, linear_parameters(decoder))
+    return decoder
+
+
+def load_vecshape(model_dir: Path, *, dtype: mx.Dtype = mx.float16) -> VecShapeModels:
+    """Build VecShape from a snapshot dir (`model_index.json`, `dit/`, `vae_decoder/`).
+
+    As upstream runs it: Linear weights in `dtype` (float16 under its autocast), norms and
+    everything else float32.
+    """
+    index = _read_json(model_dir / "model_index.json")
+    dit_dir, vae_dir = model_dir / index["dit"], model_dir / index["vae_decoder"]
+    dit = VecSetDiT(VecSetDiTConfig(**_read_json(dit_dir / "config.json")))
+    _load_autocast(dit, dit_dir / "model.safetensors", dtype, linear_parameters(dit))
+    vae = _read_json(vae_dir / "config.json")
+    return VecShapeModels(
+        dit=dit,
+        decoder=load_shape_decoder(model_dir, dtype=dtype),
+        sampling=FlowSamplingConfig(**index["sampling"]),
+        image_size=int(index["conditioning"]["image_size"]),
+        latent_scale=float(vae["latent_scale"]),
+        latent_shift=float(vae["latent_shift"]),
+        mesh=dict(vae["mesh"]),
+    )
 
 
 def generate(

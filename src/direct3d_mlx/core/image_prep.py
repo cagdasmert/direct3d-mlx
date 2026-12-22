@@ -1,5 +1,6 @@
-"""Turn an RGBA cutout into DINOv3 input pixels. Port of upstream's `prepare_image`
-(`direct3d/utils/image.py`) and the resize/normalise in `DINOv3FeatureExtractor.forward`.
+"""Turn an RGBA cutout into encoder input pixels. Ports Direct3D-V3's `prepare_image`
+(`direct3d/utils/image.py`) with the resize/normalise in `DINOv3FeatureExtractor.forward`, and
+VecShape's `prepare_image` (`vecshape/utils/image.py`) with `DINOv2FeatureExtractor.forward`.
 
 Depends on: numpy, pillow (for the bilinear resize only, so it matches torchvision on PIL
 images bit for bit). Upstream feeds the encoder BGR pixels (it flips channels after
@@ -16,11 +17,12 @@ IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
-def composite_square(rgba: np.ndarray) -> np.ndarray:
-    """Crop to the alpha bounding box, composite over grey 127, flip to BGR, pad white to square.
+def composite_square(rgba: np.ndarray, *, background: int = 127, bgr: bool = True) -> np.ndarray:
+    """Crop to the alpha bounding box, composite over `background`, pad white to square.
 
-    `rgba` is uint8 `[H, W, 4]`; returns uint8 `[S, S, 3]`. The crop is skipped when under 0.1%
-    of pixels are foreground, as upstream does.
+    `rgba` is uint8 `[H, W, 4]`; returns uint8 `[S, S, 3]`, flipped to BGR if `bgr`. The crop is
+    skipped when under 0.1% of pixels are foreground, as upstream does. Direct3D-V3 uses the
+    defaults; VecShape uses `background=255, bgr=False`.
     """
     if rgba.ndim != 3 or rgba.shape[2] != 4:
         raise ValueError(f"expected an RGBA array [H, W, 4], got {rgba.shape}")
@@ -29,12 +31,13 @@ def composite_square(rgba: np.ndarray) -> np.ndarray:
         rows, cols = np.where(foreground)
         rgba = rgba[rows.min() : rows.max() + 1, cols.min() : cols.max() + 1]
     alpha = rgba[:, :, 3:] / 255.0
-    bgr = (127 * (1 - alpha) + rgba[:, :, :3] * alpha).astype(np.uint8)[:, :, ::-1]
-    height, width = bgr.shape[:2]
+    rgb = (background * (1 - alpha) + rgba[:, :, :3] * alpha).astype(np.uint8)
+    pixels = rgb[:, :, ::-1] if bgr else rgb
+    height, width = pixels.shape[:2]
     side = max(height, width)
     top, left = (side - height) // 2, (side - width) // 2
     out = np.full((side, side, 3), 255, dtype=np.uint8)
-    out[top : top + height, left : left + width] = bgr
+    out[top : top + height, left : left + width] = pixels
     return out
 
 
@@ -52,28 +55,35 @@ def _cubic(x: np.ndarray, a: float = -0.5) -> np.ndarray:
     return np.where(x < 1, near, np.where(x < 2, far, 0.0))
 
 
-def _aa_weights(in_size: int, out_size: int) -> np.ndarray:
-    """Dense `[out, in]` antialiased bicubic weights (torch `antialias=True`, PIL's filter)."""
+def _triangle(x: np.ndarray) -> np.ndarray:
+    return np.maximum(1.0 - np.abs(x), 0.0)
+
+
+def _aa_weights(in_size: int, out_size: int, *, bilinear: bool = False) -> np.ndarray:
+    """Dense `[out, in]` antialiased weights (torch `antialias=True`, PIL's filters):
+    bicubic (a = -0.5, support 2) by default, triangle (support 1) if `bilinear`."""
+    kernel, radius = (_triangle, 1.0) if bilinear else (_cubic, 2.0)
     scale = in_size / out_size
-    support = 2.0 * scale if scale >= 1 else 2.0
+    support = radius * scale if scale >= 1 else radius
     inv = 1.0 / scale if scale >= 1 else 1.0
     weights = np.zeros((out_size, in_size), dtype=np.float64)
     for i in range(out_size):
         center = scale * (i + 0.5)
         lo = max(int(center - support + 0.5), 0)
         hi = min(int(center + support + 0.5), in_size)
-        w = _cubic((np.arange(lo, hi) - center + 0.5) * inv)
+        w = kernel((np.arange(lo, hi) - center + 0.5) * inv)
         weights[i, lo:hi] = w / w.sum()
     return weights
 
 
-def resize_bicubic_aa(image: np.ndarray, size: int) -> np.ndarray:
-    """float `[H, W, C]` → `[size, size, C]`, matching `F.interpolate(bicubic, antialias=True)`."""
+def resize_bicubic_aa(image: np.ndarray, size: int, *, bilinear: bool = False) -> np.ndarray:
+    """float `[H, W, C]` → `[size, size, C]`, matching `F.interpolate(bicubic, antialias=True)`
+    (or `bilinear` with antialiasing, torchvision's tensor `resize` default, if `bilinear`)."""
     h, w = image.shape[:2]
     if (h, w) == (size, size):
         return image.astype(np.float32)
-    rows = _aa_weights(h, size).astype(np.float32)
-    cols = _aa_weights(w, size).astype(np.float32)
+    rows = _aa_weights(h, size, bilinear=bilinear).astype(np.float32)
+    cols = _aa_weights(w, size, bilinear=bilinear).astype(np.float32)
     c = image.shape[2]
     out = (rows @ image.astype(np.float32).reshape(h, w * c)).reshape(size, w, c)
     out = (cols @ out.transpose(1, 0, 2).reshape(w, size * c)).reshape(size, size, c)
@@ -93,3 +103,10 @@ def encoder_pixels(rgba: np.ndarray, image_size: int) -> np.ndarray:
     """RGBA cutout → normalised float32 `[image_size, image_size, 3]` encoder input."""
     prepared = resize_bilinear(composite_square(rgba))
     return normalize(resize_bicubic_aa(prepared, image_size)).astype(np.float32)
+
+
+def vecshape_pixels(rgba: np.ndarray, *, canvas: int = 1024, image_size: int = 518) -> np.ndarray:
+    """RGBA cutout → VecShape's normalised float32 `[image_size, image_size, 3]` DINOv2 input:
+    white composite, RGB, PIL bilinear to `canvas`, then antialiased bilinear to `image_size`."""
+    prepared = resize_bilinear(composite_square(rgba, background=255, bgr=False), canvas)
+    return normalize(resize_bicubic_aa(prepared, image_size, bilinear=True)).astype(np.float32)

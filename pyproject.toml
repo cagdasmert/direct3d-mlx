@@ -73,6 +73,10 @@ module = [
     "direct3d_mlx.core.dit",
     "direct3d_mlx.core.decoder",
     "direct3d_mlx.core.dinov3",
+    "direct3d_mlx.core.dinov2",
+    "direct3d_mlx.core.autocast",
+    "direct3d_mlx.core.vecset_dit",
+    "direct3d_mlx.core.shape_decoder",
 ]
 disallow_subclassing_any = false
 warn_return_any = false

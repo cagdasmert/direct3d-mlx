@@ -102,6 +102,66 @@ class ViTConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class Dinov2Config:
+    """DINOv2 ViT fields this port uses (VecShape's encoder); names match `config.json`."""
+
+    hidden_size: int
+    num_attention_heads: int
+    num_hidden_layers: int
+    patch_size: int
+    image_size: int
+    layer_norm_eps: float
+    mlp_ratio: int
+    qkv_bias: bool
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Dinov2Config:
+        """Pick the known fields from a Hugging Face config, ignoring the rest."""
+        return cls(**{name: data[name] for name in cls.__dataclass_fields__})
+
+
+@dataclass(frozen=True, slots=True)
+class VecSetDiTConfig:
+    """VecShape's DiT (`dit/config.json`)."""
+
+    latent_dim: int
+    width: int
+    context_width: int
+    heads: int
+    depth: int
+    mlp_ratio: int
+    norm_eps: float = 1e-6
+    time_period: int = 10000
+
+
+@dataclass(frozen=True, slots=True)
+class ShapeDecoderConfig:
+    """VecShape's VAE decoder (`vae_decoder/config.json` "architecture")."""
+
+    latent_dim: int
+    width: int
+    heads: int
+    depth: int
+    mlp_ratio: int = 4
+    norm_eps: float = 1e-6
+    num_frequencies: int = 8
+    readout_eps: float = 1e-5
+    key_divisor: int = 3
+    coarse_stride: int = 100
+    fine_stride: int = 50
+
+
+@dataclass(frozen=True, slots=True)
+class FlowSamplingConfig:
+    """VecShape's Euler sampler settings (`model_index.json` "sampling")."""
+
+    num_latents: int
+    steps: int
+    guidance_scale: float
+    training_timesteps: int
+
+
+@dataclass(frozen=True, slots=True)
 class StageResult:
     """One cascade stage's mesh (before simplification) and where its time went."""
 
