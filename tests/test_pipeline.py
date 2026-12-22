@@ -194,8 +194,8 @@ def test_cli_coarse_writes_a_mesh(tmp_path: Path, capsys: pytest.CaptureFixture[
     Image.fromarray(rgba, "RGBA").save(tmp_path / "in.png")
     out = tmp_path / "coarse.obj"
     argv = ["coarse", str(tmp_path / "in.png"), "-o", str(out), "--dtype", "fp32", "--seed", "0",
-            "--levels", "1", "--steps", "2", "--model-dir", str(vs_dir),
-            "--encoder-dir", str(dino_dir)]  # fmt: skip
+            "--levels", "1", "--steps", "2", "--vecshape-dir", str(vs_dir),
+            "--dinov2-dir", str(dino_dir)]  # fmt: skip
     code = main(argv)
     if code == 1 and "no surface" in capsys.readouterr().err:
         pytest.skip("random field has no surface")  # the CLI still ran end to end
@@ -207,3 +207,36 @@ def test_cli_coarse_writes_a_mesh(tmp_path: Path, capsys: pytest.CaptureFixture[
 def test_cli_coarse_rejects_bad_steps(tmp_path: Path) -> None:
     with pytest.raises(SystemExit):
         main(["coarse", str(tmp_path / "in.png"), "-o", str(tmp_path / "o.obj"), "--steps", "0"])
+
+
+def test_cli_photo_to_mesh_runs_vecshape_first(
+    dirs: tuple[Path, Path, Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model_dir, encoder_dir, image, _ = dirs
+    vs_dir, dino_dir = _tiny_vecshape(tmp_path)
+    saved, out = tmp_path / "coarse.obj", tmp_path / "out.glb"
+    argv = [str(image), "-o", str(out), "--save-coarse", str(saved), "--resolution", "512",
+            "--dtype", "fp32", "--seed", "0", "--coarse-steps", "2", "--coarse-levels", "1",
+            "--vecshape-dir", str(vs_dir), "--dinov2-dir", str(dino_dir),
+            "--model-dir", str(model_dir), "--encoder-dir", str(encoder_dir)]  # fmt: skip
+    assert main(argv) == 1
+    err = capsys.readouterr().err
+    if "no surface" in err:
+        pytest.skip("random field has no surface")  # VecShape still ran before the refine
+    assert "shape_transformers_512: no stage config" in err  # the refine started after VecShape
+    vertices, faces = read_mesh(saved)
+    assert len(faces) and np.abs(vertices).max() <= 1.01 + 1e-5
+    assert not out.exists()
+
+
+def test_cli_rejects_save_coarse_with_a_given_coarse(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        main([str(tmp_path / "in.png"), "-o", str(tmp_path / "o.glb"), "--coarse",
+              str(tmp_path / "c.obj"), "--save-coarse", str(tmp_path / "s.obj")])  # fmt: skip
+
+
+def test_cli_help_lists_the_other_commands(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    out = capsys.readouterr().out
+    assert "coarse" in out and "convert" in out

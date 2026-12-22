@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from collections.abc import Iterator
 
 import mlx.core as mx
@@ -7,6 +8,7 @@ import numpy as np
 import pytest
 
 from direct3d_mlx.core.marching import sparse_marching_cubes
+from direct3d_mlx.core.mc_cases import CASES
 from direct3d_mlx.core.sampler import guidance_at, mlx_noise, sample_x0, timesteps
 from direct3d_mlx.errors import EmptyVolumeError
 from direct3d_mlx.types import SamplingConfig
@@ -66,3 +68,11 @@ def test_marching_cubes_without_surface_raises() -> None:
     sdf, coords = _sphere_patches(16, 8, 0.3)
     with pytest.raises(EmptyVolumeError):
         sparse_marching_cubes(sdf + 1, coords, resolution=16, patch_size=8, threshold=0.0)
+
+
+def test_case_table_matches_scikit_image() -> None:
+    """The copied table must stay identical to the one upstream reads from scikit-image."""
+    lut = pytest.importorskip("skimage.measure._marching_cubes_lewiner_luts")
+    shape, encoded = lut.CASESCLASSIC
+    want = np.frombuffer(base64.b64decode(encoded), dtype=np.int8).reshape(shape)
+    np.testing.assert_array_equal(np.array(CASES, dtype=np.int8), want)

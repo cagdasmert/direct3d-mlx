@@ -1,21 +1,20 @@
 """Marching cubes on the sparse per-patch SDF, then hole filling. Port of upstream's
 `sparse_mc_infer`, `surface_cells` and `get_mesh` (`direct3d/utils/sparse_mc.py`).
 
-Depends on: numpy, scikit-image (its classic marching-cubes case table, as upstream uses), and
-the sibling core module `holes`; errors. Samples are keyed by their flat grid index; a cell is
-meshed only if all eight corners were sampled and their signs differ. Shared edges are
-deduplicated by sorting, so vertex and face order match upstream exactly.
+Depends on: numpy, the sibling core modules `holes` and `mc_cases` (the classic marching-cubes
+case table upstream uses, copied from scikit-image); errors. Samples are keyed by their flat grid
+index; a cell is meshed only if all eight corners were sampled and their signs differ. Shared
+edges are deduplicated by sorting, so vertex and face order match upstream exactly.
 """
 
 from __future__ import annotations
 
-import base64
 import logging
 
 import numpy as np
-from skimage.measure._marching_cubes_lewiner_luts import CASESCLASSIC
 
 from direct3d_mlx.core.holes import fill_holes
+from direct3d_mlx.core.mc_cases import CASES
 from direct3d_mlx.errors import Direct3DError, EmptyVolumeError
 
 log = logging.getLogger(__name__)
@@ -38,8 +37,7 @@ _EDGES = (
 
 
 def _case_table() -> np.ndarray:
-    shape, encoded = CASESCLASSIC
-    return np.frombuffer(base64.b64decode(encoded), dtype=np.int8).reshape(shape)
+    return np.array(CASES, dtype=np.int8)
 
 
 def sparse_samples(

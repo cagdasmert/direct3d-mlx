@@ -8,8 +8,9 @@ from dataclasses import dataclass
 RESOLUTIONS: tuple[int, ...] = (512, 1024, 1536)
 DINO_FEATURE_LAYERS: tuple[int, ...] = (4, 8, 16, 32)
 UPSTREAM_MODEL_REPO = "wushuang98/Direct3D-V3"
-DEFAULT_MODEL_REPO = "chmert/Direct3D-V3-mlx"
-"""fp16 copy of the upstream weights; set DIRECT3D_MODEL to the upstream repo for fp32."""
+DEFAULT_MODEL_REPO = UPSTREAM_MODEL_REPO
+"""Upstream's fp32 weights, cast to `--dtype` while loading. DIRECT3D_MODEL may name any repo
+with the same layout, e.g. one written by `direct3d_mlx convert` (half the download)."""
 DEFAULT_IMAGE_ENCODER_REPO = "facebook/dinov3-vith16plus-pretrain-lvd1689m"
 DEFAULT_VECSHAPE_REPO = "wushuang98/VecShape"
 """The coarse-mesh model; its fp32 weights are cast to fp16 while loading."""
