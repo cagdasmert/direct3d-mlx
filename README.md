@@ -24,7 +24,7 @@ by this port in fp16; the refined mesh is shown before simplification.*
 Python 3.12 on an Apple silicon Mac:
 
 ```bash
-git clone <this repo> && cd direct3d-mlx
+git clone https://github.com/cagdasmert/direct3d-mlx.git && cd direct3d-mlx
 uv sync
 ```
 
@@ -69,10 +69,11 @@ Measured against the original PyTorch code (see [docs/parity.md](docs/parity.md)
   inputs to the 1024 stage, fp16 costs about 5e-6.
 - **The coarse stage** uses dense attention and its own surface grid instead of two parts of
   upstream VecShape that are under a more restrictive licence (see Licences). The coarse mesh
-  therefore differs a little from upstream's. Checking what that does to the final mesh across
-  the 20 images is in progress. So far: on two images, the final 1024 mesh built from our coarse
-  mesh is Chamfer-L1 1.5e-3 and 2.1e-3 from the original's. For scale, refining the original's
-  own coarse mesh with different noise lands 1.2e-3 away (one image).
+  therefore differs a little from upstream's, and so does the final mesh. Refined from our coarse
+  mesh, the 20 test images land a median Chamfer-L1 of 2.6e-3 from the original's 1024 meshes.
+  For scale, refining the original's own coarse mesh with different noise lands 1.3e-3 to 1.6e-3
+  away (five images so far). On two of the 20, our coarse mesh has a small extra part that moves
+  the whole result by about 0.08 (in a unit cube), so they score 2.6e-2 and 3.7e-2.
 
 Tested only on an M4 Pro with 48 GB.
 

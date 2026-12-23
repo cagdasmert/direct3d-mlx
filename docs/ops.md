@@ -41,7 +41,7 @@ that verified it (numbers in `parity.md`).
 | 12 | Qwen clay render | `QwenImage21Pipeline` | not needed | Out of scope (research licence); a normal map can be supplied as the input image | — | out of scope |
 | 13 | Coarse mesh | VecShape (vecset DiT + VAE, flash-attn) | flash-attn | `core/dinov2.py`, `vecset_dit.py`, `flow_sampler.py`, `shape_decoder.py` | blocks vs upstream torch, fp32, ≤3e-5 | done (M5) |
 | 14 | VecShape region attention | FlashVDM `attend_region` | licence, not CUDA | Dense attention over all 4,096 shape tokens (D4) | dense field vs upstream with every key kept, 1.1e-5 | replaced |
-| 15 | VecShape hierarchical grid | FlashVDM coarse-to-fine grid | licence, not CUDA | `core/surface_grid.py`: our own narrow-band refinement, 65³ → 513³ (D4) | coarse meshes vs reference; refine check in progress | replaced |
+| 15 | VecShape hierarchical grid | FlashVDM coarse-to-fine grid | licence, not CUDA | `core/surface_grid.py`: our own narrow-band refinement, 65³ → 513³ (D4) | coarse meshes vs reference; refine check on 20 inputs | replaced |
 
 ## Notes
 

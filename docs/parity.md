@@ -193,3 +193,43 @@ Most of the drop in the raw score is this frame shift, not a change of shape. On
 our coarse path is somewhat further from the reference than one reseeded sample (1.46e-3 against
 1.16e-3). That gap is about as large as the spread to expect from a single baseline sample, so
 it needs more inputs and seeds before it can be read as a quality loss.
+
+### Refine from the MLX coarse mesh, all 20 inputs (fp16, 1024, 2026-12-23)
+
+The same check as for input 2. "Aligned" removes a translation found by trimmed ICP.
+
+| Input | Chamfer-L1 | F@0.005 | Aligned Chamfer-L1 | Aligned F@0.005 |
+|---|---|---|---|---|
+| 0 | 2.1e-03 | 0.917 | 2.0e-03 | 0.923 |
+| 2 | 2.6e-03 | 0.826 | 1.5e-03 | 0.965 |
+| 6 | 2.1e-03 | 0.910 | 2.1e-03 | 0.913 |
+| 10 | 3.7e-02 | 0.104 | 3.1e-02 | 0.126 |
+| 11 | 2.0e-03 | 0.929 | 1.8e-03 | 0.939 |
+| 16 | 2.1e-03 | 0.909 | 2.0e-03 | 0.912 |
+| 20 | 2.6e-02 | 0.195 | 2.7e-02 | 0.196 |
+| 30 | 2.7e-03 | 0.893 | 1.6e-03 | 0.960 |
+| 41 | 9.2e-03 | 0.374 | 3.4e-03 | 0.766 |
+| 42 | 2.3e-03 | 0.891 | 1.6e-03 | 0.977 |
+| 43 | 2.7e-03 | 0.866 | 2.3e-03 | 0.901 |
+| 44 | 3.0e-03 | 0.811 | 2.7e-03 | 0.865 |
+| 68 | 3.9e-03 | 0.723 | 3.3e-03 | 0.790 |
+| 78 | 2.0e-03 | 0.920 | 1.9e-03 | 0.923 |
+| 79 | 2.2e-03 | 0.906 | 2.0e-03 | 0.913 |
+| 80 | 3.4e-03 | 0.886 | 3.3e-03 | 0.904 |
+| 81 | 1.4e-03 | 0.975 | 1.4e-03 | 0.975 |
+| 88 | 3.7e-03 | 0.706 | 2.6e-03 | 0.837 |
+| 89 | 2.3e-03 | 0.986 | 1.9e-03 | 0.977 |
+| 90 | 4.5e-03 | 0.662 | 2.2e-03 | 0.898 |
+
+Median Chamfer-L1 is 2.6e-3 raw and 2.1e-3 aligned. The reseeded baseline is still running; its
+first five inputs (2, 6, 11, 16, 41) give 1.3e-3 to 1.6e-3 raw and 1.2e-3 to 1.6e-3 aligned. So
+our coarse path lands further from the reference than a reseeded sample does.
+
+Inputs 10 and 20 are outliers because of a shift the alignment misses. On both, our coarse mesh
+has a small extra part that the reference's lacks. It lengthens the bounding box on one axis, so
+the refine centres the object about 0.08 away. The ICP drops pairs more than 0.01 apart and cannot
+recover a shift that large. A separate vertex-sampled fit of scale and translation finds shifts of
+0.079 (input 10) and 0.084 (input 20) and scales within 0.5% of 1. After it, the two are 3.9e-3
+and 3.0e-3 apart. Input 11, a typical one, gives 2.7e-3 by the same measure, which reads higher
+than the table's because it compares points with points. Under 1% of our surface samples are then
+more than 0.02 from the reference.
