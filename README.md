@@ -71,9 +71,9 @@ Measured against the original PyTorch code (see [docs/parity.md](docs/parity.md)
   upstream VecShape that are under a more restrictive licence (see Licences). The coarse mesh
   therefore differs a little from upstream's, and so does the final mesh. Refined from our coarse
   mesh, the 20 test images land a median Chamfer-L1 of 2.6e-3 from the original's 1024 meshes.
-  For scale, refining the original's own coarse mesh with different noise lands 1.3e-3 to 1.6e-3
-  away (five images so far). On two of the 20, our coarse mesh has a small extra part that moves
-  the whole result by about 0.08 (in a unit cube), so they score 2.6e-2 and 3.7e-2.
+  For scale, refining the original's own coarse mesh with different noise lands a median 1.7e-3
+  away, so our coarse stage does cost some accuracy. On three of the 20 the whole object is also
+  displaced, by 0.03 to 0.08 in a unit cube (Chamfer-L1 up to 3.7e-2 before realigning).
 
 Tested only on an M4 Pro with 48 GB.
 

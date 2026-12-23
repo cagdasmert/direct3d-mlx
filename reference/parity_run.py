@@ -17,6 +17,7 @@ outputs from their saved meshes.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import resource
 import subprocess
@@ -142,8 +143,16 @@ def translation(
     trim: float = 0.01,
 ) -> np.ndarray:  # fmt: skip
     """Translation-only ICP: the shift that best moves mesh `v, f` onto `rv, rf`. Pairs further
-    apart than `trim` are left out, so a part present in only one mesh cannot pull the shift."""
-    a, tree, t = surface_samples(v, f, n, 2), cKDTree(surface_samples(rv, rf, n, 3)), np.zeros(3)
+    apart than `trim` are left out, so a part present in only one mesh cannot pull the shift.
+
+    Such a part does move the bounding box the cascade centres on, by more than `trim` if it is
+    large. So the ICP starts from the best of 27 shifts: per axis none, or lining up either end
+    of the two bounding boxes."""
+    a, tree = surface_samples(v, f, n, 2), cKDTree(surface_samples(rv, rf, n, 3))
+    ends = np.stack([np.zeros(3), rv.min(0) - v.min(0), rv.max(0) - v.max(0)]).astype(np.float64)
+    starts = [ends[list(pick), [0, 1, 2]] for pick in itertools.product(range(3), repeat=3)]
+    few = a[:: max(1, n // 10_000)]
+    t = min(starts, key=lambda s: np.minimum(tree.query(few + s, workers=-1)[0], trim).mean())
     for _ in range(20):
         d, i = tree.query(a + t, workers=-1)
         keep = d < trim

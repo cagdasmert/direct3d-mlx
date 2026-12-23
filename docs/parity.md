@@ -196,40 +196,43 @@ it needs more inputs and seeds before it can be read as a quality loss.
 
 ### Refine from the MLX coarse mesh, all 20 inputs (fp16, 1024, 2026-12-23)
 
-The same check as for input 2. "Aligned" removes a translation found by trimmed ICP.
+The same two checks as for input 2, on every input: our coarse mesh with the reference's noise,
+and the reference's coarse mesh with different noise (seed 2027, the baseline). Cells are
+Chamfer-L1 / F@0.005 against the reference's 1024 mesh. "Aligned" removes the translation found
+by trimmed ICP; "shift" is its length for our coarse mesh.
 
-| Input | Chamfer-L1 | F@0.005 | Aligned Chamfer-L1 | Aligned F@0.005 |
-|---|---|---|---|---|
-| 0 | 2.1e-03 | 0.917 | 2.0e-03 | 0.923 |
-| 2 | 2.6e-03 | 0.826 | 1.5e-03 | 0.965 |
-| 6 | 2.1e-03 | 0.910 | 2.1e-03 | 0.913 |
-| 10 | 3.7e-02 | 0.104 | 3.1e-02 | 0.126 |
-| 11 | 2.0e-03 | 0.929 | 1.8e-03 | 0.939 |
-| 16 | 2.1e-03 | 0.909 | 2.0e-03 | 0.912 |
-| 20 | 2.6e-02 | 0.195 | 2.7e-02 | 0.196 |
-| 30 | 2.7e-03 | 0.893 | 1.6e-03 | 0.960 |
-| 41 | 9.2e-03 | 0.374 | 3.4e-03 | 0.766 |
-| 42 | 2.3e-03 | 0.891 | 1.6e-03 | 0.977 |
-| 43 | 2.7e-03 | 0.866 | 2.3e-03 | 0.901 |
-| 44 | 3.0e-03 | 0.811 | 2.7e-03 | 0.865 |
-| 68 | 3.9e-03 | 0.723 | 3.3e-03 | 0.790 |
-| 78 | 2.0e-03 | 0.920 | 1.9e-03 | 0.923 |
-| 79 | 2.2e-03 | 0.906 | 2.0e-03 | 0.913 |
-| 80 | 3.4e-03 | 0.886 | 3.3e-03 | 0.904 |
-| 81 | 1.4e-03 | 0.975 | 1.4e-03 | 0.975 |
-| 88 | 3.7e-03 | 0.706 | 2.6e-03 | 0.837 |
-| 89 | 2.3e-03 | 0.986 | 1.9e-03 | 0.977 |
-| 90 | 4.5e-03 | 0.662 | 2.2e-03 | 0.898 |
+| Input | Ours, raw | Ours, aligned | Shift | Baseline, raw | Baseline, aligned |
+|---|---|---|---|---|---|
+| 0 | 2.1e-03 / 0.917 | 2.0e-03 / 0.923 | 0.001 | 1.6e-03 / 0.964 | 1.4e-03 / 0.967 |
+| 2 | 2.6e-03 / 0.826 | 1.5e-03 / 0.965 | 0.005 | 1.3e-03 / 0.975 | 1.2e-03 / 0.981 |
+| 6 | 2.1e-03 / 0.910 | 2.1e-03 / 0.913 | 0.001 | 1.6e-03 / 0.948 | 1.6e-03 / 0.949 |
+| 10 | 3.7e-02 / 0.104 | 3.4e-03 / 0.852 | 0.079 | 2.4e-03 / 0.894 | 1.8e-03 / 0.938 |
+| 11 | 2.0e-03 / 0.929 | 1.8e-03 / 0.939 | 0.002 | 1.3e-03 / 0.977 | 1.2e-03 / 0.978 |
+| 16 | 2.1e-03 / 0.909 | 2.0e-03 / 0.912 | 0.001 | 1.6e-03 / 0.954 | 1.6e-03 / 0.955 |
+| 20 | 2.6e-02 / 0.195 | 2.1e-03 / 0.903 | 0.085 | 1.7e-03 / 0.941 | 1.7e-03 / 0.942 |
+| 30 | 2.7e-03 / 0.893 | 1.6e-03 / 0.960 | 0.004 | 2.5e-03 / 0.915 | 1.4e-03 / 0.974 |
+| 41 | 9.2e-03 / 0.374 | 2.0e-03 / 0.939 | 0.029 | 1.6e-03 / 0.967 | 1.4e-03 / 0.974 |
+| 42 | 2.3e-03 / 0.891 | 1.6e-03 / 0.977 | 0.003 | 1.4e-03 / 0.978 | 1.4e-03 / 0.980 |
+| 43 | 2.7e-03 / 0.866 | 2.3e-03 / 0.901 | 0.003 | 1.9e-03 / 0.944 | 1.6e-03 / 0.955 |
+| 44 | 3.0e-03 / 0.811 | 2.7e-03 / 0.865 | 0.003 | 2.0e-03 / 0.924 | 1.8e-03 / 0.932 |
+| 68 | 3.9e-03 / 0.723 | 3.3e-03 / 0.787 | 0.007 | 1.8e-03 / 0.943 | 1.6e-03 / 0.947 |
+| 78 | 2.0e-03 / 0.920 | 1.9e-03 / 0.923 | 0.001 | 1.5e-03 / 0.955 | 1.5e-03 / 0.956 |
+| 79 | 2.2e-03 / 0.906 | 2.0e-03 / 0.913 | 0.002 | 2.5e-03 / 0.861 | 1.4e-03 / 0.960 |
+| 80 | 3.4e-03 / 0.886 | 3.3e-03 / 0.904 | 0.002 | 2.5e-03 / 0.898 | 1.3e-03 / 0.986 |
+| 81 | 1.4e-03 / 0.975 | 1.4e-03 / 0.975 | 0.001 | 1.2e-03 / 0.984 | 1.1e-03 / 0.985 |
+| 88 | 3.7e-03 / 0.706 | 2.6e-03 / 0.837 | 0.008 | 2.2e-03 / 0.894 | 2.0e-03 / 0.915 |
+| 89 | 2.3e-03 / 0.986 | 1.9e-03 / 0.977 | 0.002 | 9.6e-04 / 0.984 | 1.1e-03 / 0.987 |
+| 90 | 4.5e-03 / 0.662 | 2.2e-03 / 0.900 | 0.011 | 2.5e-03 / 0.905 | 1.5e-03 / 0.971 |
+| **Median** | 2.6e-3 / 0.889 | 2.0e-3 / 0.913 | | 1.7e-3 / 0.946 | 1.5e-3 / 0.964 |
 
-Median Chamfer-L1 is 2.6e-3 raw and 2.1e-3 aligned. The reseeded baseline is still running; its
-first five inputs (2, 6, 11, 16, 41) give 1.3e-3 to 1.6e-3 raw and 1.2e-3 to 1.6e-3 aligned. So
-our coarse path lands further from the reference than a reseeded sample does.
+Our coarse path costs accuracy beyond sampling variation. Aligned, it is further from the
+reference than the baseline on all 20 inputs, by a median factor of 1.4 (1.15 to 2.4). Raw, it is
+further on 19 of 20.
 
-Inputs 10 and 20 are outliers because of a shift the alignment misses. On both, our coarse mesh
-has a small extra part that the reference's lacks. It lengthens the bounding box on one axis, so
-the refine centres the object about 0.08 away. The ICP drops pairs more than 0.01 apart and cannot
-recover a shift that large. A separate vertex-sampled fit of scale and translation finds shifts of
-0.079 (input 10) and 0.084 (input 20) and scales within 0.5% of 1. After it, the two are 3.9e-3
-and 3.0e-3 apart. Input 11, a typical one, gives 2.7e-3 by the same measure, which reads higher
-than the table's because it compares points with points. Under 1% of our surface samples are then
-more than 0.02 from the reference.
+The worst raw scores (inputs 10, 20 and 41) are mostly a displaced object, not a different shape.
+On 10 and 20 our coarse mesh has a small extra part that the reference's lacks. It lengthens the
+bounding box the cascade centres on, so the whole object moves by about 0.08.
+On 41 it is the reverse: our mesh ends 0.13 short in +y (VecShape's frame, twice the size), which
+moves the object by 0.03. The ICP starts from
+the best of 27 shifts that line up the ends of the two bounding boxes, because from zero it cannot
+recover a shift larger than its 0.01 trim distance.
