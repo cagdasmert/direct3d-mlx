@@ -225,14 +225,61 @@ by trimmed ICP; "shift" is its length for our coarse mesh.
 | 90 | 4.5e-03 / 0.662 | 2.2e-03 / 0.900 | 0.011 | 2.5e-03 / 0.905 | 1.5e-03 / 0.971 |
 | **Median** | 2.6e-3 / 0.889 | 2.0e-3 / 0.913 | | 1.7e-3 / 0.946 | 1.5e-3 / 0.964 |
 
-Our coarse path costs accuracy beyond sampling variation. Aligned, it is further from the
-reference than the baseline on all 20 inputs, by a median factor of 1.4 (1.15 to 2.4). Raw, it is
-further on 19 of 20.
+Aligned, our coarse path is further from the reference than the baseline on all 20 inputs, by a
+median factor of 1.4 (1.15 to 2.4). Raw, it is further on 19 of 20. The baseline shares the
+reference's coarse mesh, so it leaves out the variation of the coarse stage itself. The next
+section measures that on two inputs.
 
 The worst raw scores (inputs 10, 20 and 41) are mostly a displaced object, not a different shape.
 On 10 and 20 our coarse mesh has a small extra part that the reference's lacks. It lengthens the
 bounding box the cascade centres on, so the whole object moves by about 0.08.
 On 41 it is the reverse: our mesh ends 0.13 short in +y (VecShape's frame, twice the size), which
-moves the object by 0.03. The ICP starts from
+moves the object by 0.03. That was a fault in our grid, fixed since (see the end of this page); the
+table was measured before the fix. The ICP starts from
 the best of 27 shifts that line up the ends of the two bounding boxes, because from zero it cannot
 recover a shift larger than its 0.01 trim distance.
+
+### Where the coarse gap comes from (inputs 10 and 41, 2026-12-23)
+
+One change at a time, starting from the reference setup. Its rerun reproduces the reference OBJ
+byte for byte. Chamfer-L1 between coarse meshes, in VecShape's frame:
+
+| Change | Input 10 | Input 41 |
+|---|---|---|
+| Region attention → dense attention | 7.5e-5 | 2.4e-5 |
+| Upstream's grid → ours | 7.5e-5 | 9.4e-5 |
+| Torch MPS fp16 sampling → MLX fp16 sampling | 5.0e-3 | 2.2e-3 |
+| All three (what the port ships) | 5.0e-3 | 2.2e-3 |
+
+The sampling gap is amplified rounding. Both samplers start from the same latents, are 1e-4 apart
+(relative) after one step, and drift smoothly to about 0.2 by the last. Controls:
+
+| Pair | Final latents, 10 / 41 | Coarse mesh, 10 / 41 |
+|---|---|---|
+| MLX fp16 vs itself with starting noise changed by 1e-4 | 0.18 / 0.16 | 3.0e-3 / 1.9e-3 |
+| MLX fp32 vs MLX fp16 | 0.18 / 0.17 | 3.4e-3 / 1.9e-3 |
+| MLX fp32 vs torch fp16 (the reference) | 0.20 / 0.18 | 4.0e-3 / 2.0e-3 |
+| Torch fp16 vs MLX fp16 | 0.21 / 0.19 | 5.0e-3 / 2.2e-3 |
+
+The reference is therefore one of several equally valid results, and a port cannot be expected to
+land on it. The extra part on input 10 also appears in the MLX fp32 and changed-noise runs; the
+fp16 reference is the one without it. Only these two inputs were checked this way.
+
+### Grid fix: thin parts were cut off (input 41, 2026-12-23)
+
+Our grid dropped the tip of input 41 in every run, whatever the noise or precision, while
+upstream's grid kept it on the same latents. The tip is thinner than the spacing of the 65³
+lattice, so no lattice point near it noticed a surface, and later levels refined only cells already
+marked. Each level now follows the surface: every cell it crosses gets all its corners evaluated.
+
+| Input 41, same MLX latents | Before | After |
+|---|---|---|
+| Coarse mesh, top in y (upstream's grid: 0.931) | 0.798 | 0.932 |
+| Coarse mesh, max distance from upstream's grid | 0.132 | 0.005 |
+| Field queries | 4.69M | 4.70M |
+| Final 1024 mesh, shift from the reference | 0.029 | 0.002 |
+| Final 1024 mesh, Chamfer-L1 / F@0.005, raw | 9.2e-3 / 0.374 | 2.0e-3 / 0.934 |
+| Final 1024 mesh, Chamfer-L1 / F@0.005, aligned | 2.0e-3 / 0.939 | 1.8e-3 / 0.945 |
+
+Input 10 has the same face count and score as before. The other 18 inputs were not rerun. A
+separate part that falls between all the lattice points can still be missed.

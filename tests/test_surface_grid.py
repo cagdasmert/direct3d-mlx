@@ -54,3 +54,22 @@ def test_a_field_without_a_surface_raises() -> None:
 def test_bad_arguments_raise() -> None:
     with pytest.raises(ValueError, match="coarse_points"):
         sample_field(sphere, bounds=1.0, coarse_points=1)
+
+
+def test_follows_a_spike_too_thin_for_the_coarse_lattice() -> None:
+    def spiked(points: np.ndarray) -> np.ndarray:
+        """A sphere with a thin spike up +y to 0.9, between the coarse lattice lines. The field
+        saturates within 0.02 of the surface, so coarse points near the spike do not notice it."""
+        p = points.astype(np.float64)
+        sphere = 0.4 - np.linalg.norm(p, axis=1)
+        axis_point = np.stack(
+            [np.full(len(p), 0.06), np.clip(p[:, 1], 0, 0.87), np.full(len(p), 0.06)], 1
+        )
+        spike = 0.03 - np.linalg.norm(p - axis_point, axis=1)
+        return np.tanh(np.maximum(sphere, spike) / 0.01).astype(np.float32)
+
+    values = sample_field(spiked, bounds=1.0, coarse_points=17, levels=3)
+    exact = _dense(spiked, values.shape[0])
+
+    assert extract_surface(values, bounds=1.0)[0][:, 1].max() > 0.88
+    np.testing.assert_array_equal(values > 0, exact > 0)

@@ -69,11 +69,16 @@ Measured against the original PyTorch code (see [docs/parity.md](docs/parity.md)
   inputs to the 1024 stage, fp16 costs about 5e-6.
 - **The coarse stage** uses dense attention and its own surface grid instead of two parts of
   upstream VecShape that are under a more restrictive licence (see Licences). The coarse mesh
-  therefore differs a little from upstream's, and so does the final mesh. Refined from our coarse
-  mesh, the 20 test images land a median Chamfer-L1 of 2.6e-3 from the original's 1024 meshes.
-  For scale, refining the original's own coarse mesh with different noise lands a median 1.7e-3
-  away, so our coarse stage does cost some accuracy. On three of the 20 the whole object is also
-  displaced, by 0.03 to 0.08 in a unit cube (Chamfer-L1 up to 3.7e-2 before realigning).
+  therefore differs from upstream's, and so does the final mesh: refined from our coarse mesh, the
+  20 test images land a median Chamfer-L1 of 2.6e-3 from the original's 1024 meshes, against
+  1.7e-3 when the original's own coarse mesh is refined with different noise. On the two images
+  checked in detail, the two replacements move the coarse mesh by less than 1e-4. The rest comes
+  from VecShape's sampling, which amplifies fp16 rounding: changing our own starting noise by
+  0.01% moves the coarse mesh by 1.9e-3 and 3.0e-3, and the original's is 2.2e-3 and 5.0e-3 from
+  ours. On two of the 20, one of the coarse meshes has a small part the other lacks, which
+  displaces the whole final object by about 0.08 in a unit cube (Chamfer-L1 2.6e-2 and 3.7e-2
+  before realigning). These 20-image figures predate a grid fix that restored a cut-off tip on a
+  third image and took its score from 9.2e-3 to 2.0e-3.
 
 Tested only on an M4 Pro with 48 GB.
 

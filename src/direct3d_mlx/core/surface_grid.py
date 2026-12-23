@@ -7,13 +7,17 @@ fixed afterwards). Level 0 evaluates every lattice point. Each refinement double
 (`n → 2n - 1` points per axis, so old points stay on it). New points are evaluated only inside
 "active" cells: cells whose corners change sign or come within `band` of zero, grown by
 `margin` cells. Every other point takes the linear interpolation of its coarse neighbours, which
-keeps the sign of regions far from the surface.
+keeps the sign of regions far from the surface. A part thinner than the coarse spacing can leave
+the active cells, so each level then follows the surface: any cell it crosses gets all its corners
+evaluated, until no crossing is left at an unevaluated point. Parts that no lattice point notices
+and that touch no visible surface are still missed.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from functools import partial
 
 import numpy as np
 from skimage.measure import marching_cubes
@@ -24,6 +28,9 @@ log = logging.getLogger(__name__)
 
 Field = Callable[[np.ndarray], np.ndarray]
 """float32 points `[P, 3]` → float32 values `[P]`."""
+
+Index = tuple[np.ndarray, np.ndarray, np.ndarray]
+"""Lattice indices of points, one array per axis."""
 
 
 def lattice_axis(points: int, bounds: float) -> np.ndarray:
@@ -98,6 +105,45 @@ def _points_of_cells(cells: np.ndarray) -> np.ndarray:
     return mask
 
 
+def _open_corners(inside: np.ndarray, known: np.ndarray) -> np.ndarray:
+    """Bool mask of the unevaluated points on cells whose corners differ in sign."""
+    n = inside.shape
+    parts = [
+        tuple(slice(o, size - 1 + o) for o, size in zip(offset, n, strict=True))
+        for offset in np.ndindex(2, 2, 2)
+    ]
+    some = np.logical_or.reduce([inside[c] for c in parts])
+    every = np.logical_and.reduce([inside[c] for c in parts])
+    crossed = some & ~every
+    corners = np.zeros(n, dtype=bool)
+    for c in parts:
+        corners[c] |= crossed
+    found: np.ndarray = corners & ~known
+    return found
+
+
+def _follow_surface(
+    values: np.ndarray, known: np.ndarray, evaluate: Callable[[Index], np.ndarray]
+) -> int:
+    """Evaluate, in place, every point the surface needs until all corners of every crossed cell
+    are known. Returns how many points that took. After the first pass only the box around the
+    points just evaluated can hold new crossings, so only it is searched."""
+    box = tuple(slice(0, size) for size in values.shape)
+    total = 0
+    while True:
+        found = np.nonzero(_open_corners(values[box] > 0, known[box]))
+        if not len(found[0]):
+            return total
+        index = (found[0] + box[0].start, found[1] + box[1].start, found[2] + box[2].start)
+        values[index] = evaluate(index)
+        known[index] = True
+        total += len(index[0])
+        box = tuple(
+            slice(max(0, int(i.min()) - 1), min(size, int(i.max()) + 2))
+            for i, size in zip(index, values.shape, strict=True)
+        )
+
+
 def sample_field(
     field: Field,
     *,
@@ -116,24 +162,33 @@ def sample_field(
     """
     if coarse_points < 2 or levels < 0 or batch < 1:
         raise ValueError("need coarse_points >= 2, levels >= 0 and batch >= 1")
+
+    def at(index: Index, axis: np.ndarray) -> np.ndarray:
+        points = np.stack([axis[index[0]], axis[index[1]], axis[index[2]]], axis=-1)
+        return _evaluate(field, points, batch)
+
     axis = lattice_axis(coarse_points, bounds)
     grid = np.stack(np.meshgrid(axis, axis, axis, indexing="ij"), axis=-1).reshape(-1, 3)
     values = _evaluate(field, grid, batch).reshape((coarse_points,) * 3)
+    known = np.ones(values.shape, dtype=bool)
     if on_level is not None:
         on_level(0, coarse_points, values.size)
     for level in range(1, levels + 1):
         cells = active_cells(values, band=band, margin=0 if level == levels else margin)
         fine = _upsample(values)
         todo = _points_of_cells(cells)
-        todo[::2, ::2, ::2] = False  # already known exactly
-        index = np.nonzero(todo)
+        fine_known = np.zeros(fine.shape, dtype=bool)
+        fine_known[::2, ::2, ::2] = known
+        todo &= ~fine_known
+        i, j, k = np.nonzero(todo)
         n = fine.shape[0]
         axis = lattice_axis(n, bounds)
-        points = np.stack([axis[index[0]], axis[index[1]], axis[index[2]]], axis=-1)
-        fine[index] = _evaluate(field, points, batch)
-        values = fine
+        fine[i, j, k] = at((i, j, k), axis)
+        fine_known |= todo
+        followed = _follow_surface(fine, fine_known, partial(at, axis=axis))
+        values, known = fine, fine_known
         if on_level is not None:
-            on_level(level, n, len(points))
+            on_level(level, n, len(i) + followed)
     return values
 
 
