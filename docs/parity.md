@@ -284,24 +284,22 @@ marked. Each level now follows the surface: every cell it crosses gets all its c
 Input 10 has the same face count and score as before. The other 18 inputs were not rerun. A
 separate part that falls between all the lattice points can still be missed.
 
-## Direct3D-V3-1.1 weights (inputs 2 and 41, 2026-12-27)
+## Direct3D-V3-1.1 weights (2026-12-28)
 
 [1.1](https://huggingface.co/wushuang98/Direct3D-V3-1.1) retrains every stage with 22 blocks
 instead of 17 and decoder width 4 instead of 8. Both stages load with no code change (664 tensors,
 one to one). The reference is the vendored original code in fp32 on the 1.1 weights, with the same
-coarse meshes, noise and 150k token limit as above. Final 1024 mesh:
+coarse meshes, noise and 150k token limit as above. Final 1024 mesh, by precision:
 
 | Run | Input 2, Chamfer-L1 / F@0.005 | Input 41, Chamfer-L1 / F@0.005 |
 |---|---|---|
 | MLX fp32 | 1.2e-7 / 1.0000 | not run |
-| MLX bf16 | 9.0e-4 / 0.976 | 5.2e-4 / 0.999 |
+| MLX bf16 | 8.9e-4 / 0.976 | 5.2e-4 / 0.999 |
 | MLX fp16, decoder in fp32 (experiment, not in the package) | 7.8e-4 / 0.980 | 4.9e-4 / 0.998 |
-| MLX fp16 | not run | **fails: no surface** |
+| MLX fp16 | not run | **fails: overflow** |
 
 **The port is correct on 1.1.** In fp32 it lands on the reference mesh, with the same tokens.
-Single denoiser calls at 1024 (t = 0, 0.4, 0.8) agree to 7e-7 relative or better. Both bf16 runs
-are inside the bar (Chamfer-L1 ≤ 1e-3, F ≥ 0.95), input 2 only just. As with fp16 on 1.0, rounding
-in the 512 stage changes the 1024 token set and with it the noise each token gets.
+Single denoiser calls at 1024 (t = 0, 0.4, 0.8) agree to 7e-7 relative or better.
 
 **1.1 does not fit in fp16.** On input 41, at step 11 of 15 in the 512 stage, two values in the
 decoder's last residual reach 68,133, past fp16's 65,504; the NaNs then spread. The original torch
@@ -310,7 +308,49 @@ model gives two non-finite values on the same input in fp16 and none in bf16. Up
 unless a precision is given. A stage that overflows now stops at that step with a `NonFiniteError`
 naming the stage and precision; before, it ran on and failed with "no surface".
 
-bf16 runs took 17 min (input 41) and 26 min (input 2), peaking at 8.9 and 11.5 GB of MLX memory.
+### All 20 inputs, MLX bf16
+
+| Input | 512 Chamfer | 1024 tokens MLX / ref | 1024 faces MLX / ref | 1024 Chamfer | 1024 F@0.005 | 1024 max distance | Run min MLX / ref | Peak MLX GB |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 1.3e-04 | 61,860 / 61,963 | 7.30M / 7.33M | 5.8e-04 | 0.9991 | 1.2e-02 | 22.3 / 33.8 | 10.5 |
+| 2 | 1.3e-04 | 61,638 / 61,272 | 11.35M / 11.43M | 8.9e-04 | 0.9764 | 3.9e-02 | 25.6 / 37.8 | 11.5 |
+| 6 | 1.3e-04 | 56,500 / 56,369 | 7.80M / 7.78M | 5.7e-04 | 0.9989 | 9.3e-03 | 23.9 / 35.7 | 10.0 |
+| 10 | 1.7e-04 | 52,525 / 52,700 | 6.36M / 6.26M | 6.6e-04 | 0.9958 | 1.3e-02 | 20.4 / 30.4 | 9.5 |
+| 11 | 1.2e-04 | 82,111 / 82,119 | 10.72M / 10.71M | 5.7e-04 | 0.9982 | 1.4e-02 | 33.7 / 50.1 | 12.4 |
+| 16 | 1.5e-04 | 59,689 / 59,562 | 9.19M / 8.83M | 6.7e-04 | 0.9981 | 9.9e-03 | 26.3 / 39.2 | 10.1 |
+| 20 | 1.4e-04 | 70,066 / 69,977 | 9.18M / 8.98M | 5.6e-04 | 0.9981 | 1.2e-02 | 26.7 / 39.7 | 11.3 |
+| 30 | 1.3e-04 | 39,605 / 39,561 | 5.11M / 5.10M | 6.0e-04 | 0.9990 | 1.1e-02 | 14.6 / 21.4 | 8.5 |
+| 41 | 1.1e-04 | 44,404 / 44,154 | 6.43M / 6.50M | 5.2e-04 | 0.9989 | 1.2e-02 | 16.7 / 24.6 | 8.9 |
+| 42 | 1.2e-04 | 77,402 / 77,171 | 9.41M / 9.06M | 4.6e-04 | 0.9999 | 7.0e-03 | 29.9 / 45.0 | 12.0 |
+| 43 | 1.3e-04 | 52,251 / 52,421 | 6.50M / 6.48M | 5.4e-04 | 0.9988 | 2.4e-02 | 21.7 / 32.3 | 9.5 |
+| 44 | 1.2e-04 | 70,148 / 70,162 | 8.71M / 8.41M | 4.8e-04 | 0.9965 | 1.0e-02 | 29.5 / 44.2 | 11.1 |
+| 68 | 1.4e-04 | 54,125 / 54,506 | 6.88M / 6.88M | 6.5e-04 | 0.9975 | 2.3e-02 | 22.4 / 33.5 | 9.8 |
+| 78 | 1.3e-04 | 34,009 / 33,981 | 4.96M / 4.94M | 6.4e-04 | 0.9983 | 9.4e-03 | 12.7 / 18.7 | 8.3 |
+| 79 | 1.4e-04 | 57,797 / 57,503 | 7.73M / 7.70M | 6.6e-04 | 0.9970 | 1.1e-02 | 22.7 / 33.5 | 10.0 |
+| 80 | 1.2e-04 | 53,579 / 53,557 | 6.26M / 6.22M | 4.6e-04 | 0.9996 | 9.5e-03 | 20.9 / 30.8 | 9.8 |
+| 81 | 9.9e-05 | 49,281 / 49,177 | 6.02M / 6.00M | 4.4e-04 | 0.9997 | 9.2e-03 | 17.6 / 25.8 | 10.1 |
+| 88 | 1.5e-04 | 74,865 / 74,964 | 9.55M / 9.49M | 7.9e-04 | 0.9981 | 1.3e-02 | 28.3 / 42.3 | 12.9 |
+| 89 | 1.5e-04 | 35,793 / 37,241 | 3.95M / 3.89M | 6.5e-04 | 0.9995 | 8.8e-03 | 12.2 / 18.7 | 8.1 |
+| 90 | 1.3e-04 | 35,896 / 35,781 | 4.58M / 4.51M | 6.1e-04 | 0.9993 | 8.4e-03 | 12.9 / 18.8 | 8.0 |
+
+**Bar met on all 20** (Chamfer-L1 ≤ 1e-3, F ≥ 0.95). 1024 Chamfer-L1: mean 6.0e-4, worst 8.9e-4.
+F@0.005: mean 0.9970, worst 0.9764 (both input 2); the other 19 are at 0.9958 or better. As with
+fp16 on 1.0, rounding in the 512 stage changes the 1024 token set and with it the noise each token
+gets, so these numbers mostly measure sampling variation. bf16 keeps three fewer mantissa bits than
+fp16: the 512 Chamfer is about 10× that of fp16 on 1.0, though every 512 token set is still exact.
+
+Two inputs stood out and were checked:
+
+- **Input 2** has the lowest F. Of the points more than 0.005 from the other mesh, 83% lie on
+  triangles with an edge over 0.01, made by hole filling. These cover 5% of the surface, and
+  a small change in a hole's rim moves the whole patch. On the rest of the surface 0.4 to 0.6% of
+  points are that far off.
+- **Input 89** has 1,448 fewer 1024 tokens than the reference (the others differ by at most 381).
+  Of the tokens only the reference has, 83% are in one slice of the patch grid: a flat face
+  lies on a patch boundary, and a sub-voxel shift moves it across. Its mesh still scores F 0.9995.
+
+**Speed.** bf16 MLX is 1.5× faster than the torch MPS fp32 reference end to end: 12 to 34 min per
+input, mean 22. Peak MLX memory 8.0–12.9 GB.
 
 Not covered: the 1.1 1536 stage, the albedo texture model, and two newer upstream behaviours this
 port and the vendored reference both lack: filled holes limited to edges of 0.30 or less, and a

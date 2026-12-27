@@ -58,8 +58,8 @@ docstring).
 
 The newer [Direct3D-V3-1.1](https://huggingface.co/wushuang98/Direct3D-V3-1.1) weights also work:
 set `DIRECT3D_MODEL=wushuang98/Direct3D-V3-1.1`. They need bf16, which is picked automatically.
-Only two images have been compared with the original so far, up to 1024 (see
-[docs/parity.md](docs/parity.md)).
+On the same 20 test images at 1024, against the original on the 1.1 weights: Chamfer-L1 mean
+6.0e-4, F@0.005 mean 0.9970, worst 0.9764. The 1.1 1536 stage and texture model are untested.
 
 On an M4 Pro (48 GB), in fp16: about 10 min for the coarse mesh and 18 min for the 512 → 1024
 refine. The refine peaks at 8–14 GB; one model is in memory at a time.
