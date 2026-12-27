@@ -100,15 +100,35 @@ def closest_on_triangles(p: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndar
     return out
 
 
+def split_large(tri: np.ndarray, *, factor: float = 2.0) -> np.ndarray:
+    """Bisect triangles `[F, 3, 3]` until no edge exceeds `factor` times the median longest edge.
+
+    The pieces cover the same surface. Hole filling makes triangles hundreds of times larger than
+    marching cubes does, and `point_to_mesh` finds candidates by centroid.
+    """
+    limit = factor * float(np.median(np.linalg.norm(tri - np.roll(tri, -1, 1), axis=-1).max(1)))
+    done = []
+    while len(tri):
+        edge = np.linalg.norm(tri - np.roll(tri, -1, 1), axis=-1)  # corner i to corner i + 1
+        large = edge.max(1) > limit
+        done.append(tri[~large])
+        tri, i = tri[large], edge[large].argmax(1)
+        rows = np.arange(len(tri))
+        a, b, c = (tri[rows, (i + k) % 3] for k in range(3))
+        mid = (a + b) / 2
+        tri = np.concatenate([np.stack([a, mid, c], 1), np.stack([mid, b, c], 1)])
+    return np.concatenate(done)
+
+
 def point_to_mesh(
     points: np.ndarray, v: np.ndarray, f: np.ndarray, *, k: int = 16, chunk: int = 100_000
 ) -> np.ndarray:
     """Distance from each point to the nearest of the `k` triangles with the closest centroids.
 
-    Exact when the nearest triangle is among those candidates, which holds for marching-cubes
-    meshes (small, even triangles); otherwise an upper bound.
+    Exact when the nearest triangle is among those candidates, which holds for small, even
+    triangles; otherwise an upper bound. Larger ones (filled holes) are split first.
     """
-    tri = v[f].astype(np.float64)
+    tri = split_large(v[f].astype(np.float64))
     tree = cKDTree(tri.mean(1))
     out = np.empty(len(points))
     for start in range(0, len(points), chunk):
@@ -226,6 +246,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ids", default=None, help="comma-separated (default: every reference)")
     p.add_argument("--ref", type=Path, default=ROOT / "reference/out/ref")
     p.add_argument("--out", type=Path, default=None, help="default reference/out/mlx/<dtype>")
+    p.add_argument(
+        "--model", type=Path, default=None,
+        help="Direct3D-V3 snapshot dir (default: 1.0 from modelctl); pass --ref and --out made "
+        "with the same weights",
+    )  # fmt: skip
     p.add_argument("--dtype", choices=sorted(DTYPES), default="fp16")
     p.add_argument(
         "--seed", type=int, default=None,
@@ -265,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
                       f"{al['chamfer_l1']:.2e} F {al['f_score']:.6f}", flush=True)  # fmt: skip
             target.write_text(json.dumps(result, indent=2))
         return 0
-    model_dir = modelctl_path("wushuang98/Direct3D-V3")
+    model_dir = args.model or modelctl_path("wushuang98/Direct3D-V3")
     encoder = load_image_encoder(
         modelctl_path("facebook/dinov3-vith16plus-pretrain-lvd1689m"), dtype=DTYPES[args.dtype]
     )

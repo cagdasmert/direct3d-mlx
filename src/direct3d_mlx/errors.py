@@ -19,6 +19,10 @@ class WeightMismatchError(Direct3DError):
     """A checkpoint's tensor names or shapes do not match the configured model."""
 
 
+class NonFiniteError(Direct3DError):
+    """A model returned NaN or infinity, usually because it does not fit in fp16."""
+
+
 class InputImageError(Direct3DError):
     """The conditioning image is not a usable RGBA cutout."""
 

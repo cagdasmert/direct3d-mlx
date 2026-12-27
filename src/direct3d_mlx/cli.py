@@ -27,6 +27,7 @@ from direct3d_mlx.pipeline import (
     load_dinov2,
     load_image_encoder,
     load_vecshape,
+    model_dtype,
 )
 from direct3d_mlx.types import CoarseResult
 
@@ -105,7 +106,11 @@ def parse_args(argv: list[str] | None, defaults: Settings) -> argparse.Namespace
     )
     p.add_argument("--save-coarse", type=Path, help="also write the VecShape coarse mesh here")
     p.add_argument("--resolution", type=int, choices=RESOLUTIONS, default=defaults.resolution)
-    p.add_argument("--dtype", choices=sorted(DTYPES), default="fp16")
+    p.add_argument(
+        "--dtype", choices=sorted(DTYPES),
+        help="precision of every model (default: what the Direct3D-V3 snapshot asks for, and "
+        "fp16 for VecShape)",
+    )  # fmt: skip
     p.add_argument("--seed", type=int, default=defaults.seed)
     p.add_argument("--max-tokens", type=int, default=defaults.max_tokens)
     p.add_argument(
@@ -128,14 +133,16 @@ def convert_main(argv: list[str]) -> int:
     )
     p.add_argument("src", type=Path, help="Direct3D-V3 snapshot dir")
     p.add_argument("dst", type=Path, help="output dir")
-    p.add_argument("--dtype", choices=("fp16", "bf16"), default="fp16")
+    p.add_argument(
+        "--dtype", choices=("fp16", "bf16"), help="default: what the snapshot asks for, else fp16"
+    )
     p.add_argument("--source", default="", help="stored in the weight metadata, e.g. repo@commit")
     args = p.parse_args(argv)
     try:
         written = convert_snapshot(
             args.src,
             args.dst,
-            dtype=DTYPES[args.dtype],
+            dtype=DTYPES[args.dtype] if args.dtype else model_dtype(args.src),
             source=args.source,
             on_stage=lambda name, n: log.info("%s: %d tensors", name, n),
         )
@@ -193,10 +200,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv, settings)
     settings = replace(settings, resolution=args.resolution, seed=args.seed)
     stages = tuple(r for r in RESOLUTIONS if r <= settings.resolution)
-    dtype = DTYPES[args.dtype]
     start = time.perf_counter()
     try:
         model_dir = args.model_dir or snapshot(settings.model_repo, denoiser_files(stages))
+        dtype = DTYPES[args.dtype] if args.dtype else model_dtype(model_dir)
+        log.info("refine: %s", str(dtype).removeprefix("mlx.core."))
         encoder_dir = args.encoder_dir or snapshot(settings.image_encoder_repo, ENCODER_FILES)
         rgba = read_rgba(args.image)
         if args.coarse:
@@ -205,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
             coarse = _make_coarse(
                 rgba,
                 settings=settings,
-                dtype=dtype,
+                dtype=DTYPES[args.dtype or "fp16"],
                 seed=settings.seed,
                 steps=args.coarse_steps,
                 levels=args.coarse_levels,

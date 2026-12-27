@@ -49,11 +49,17 @@ uv run direct3d-mlx cutout.png -o mesh.glb --coarse coarse.obj
 uv run direct3d-mlx coarse cutout.png -o coarse.obj
 ```
 
-Useful options: `--resolution 512|1024|1536`, `--dtype fp16|bf16|fp32`, `--seed`,
-`--target-faces` (default 2M, 0 keeps all), and `--model-dir`, `--encoder-dir`,
-`--vecshape-dir`, `--dinov2-dir` to use local snapshots instead of the Hub. `--help` lists the
-rest. From Python, `direct3d_mlx.coarse_mesh` and `direct3d_mlx.generate` do the same (see the
-package docstring).
+Useful options: `--resolution 512|1024|1536`, `--dtype fp16|bf16|fp32`, `--seed`, `--target-faces`
+(default 2M, 0 keeps all), and `--model-dir`, `--encoder-dir`, `--vecshape-dir`, `--dinov2-dir` to
+use local snapshots instead of the Hub. `--help` lists the rest. Without `--dtype`, the refine
+runs in the precision its weights ask for (fp16 for Direct3D-V3) and VecShape in fp16. From
+Python, `direct3d_mlx.coarse_mesh` and `direct3d_mlx.generate` do the same (see the package
+docstring).
+
+The newer [Direct3D-V3-1.1](https://huggingface.co/wushuang98/Direct3D-V3-1.1) weights also work:
+set `DIRECT3D_MODEL=wushuang98/Direct3D-V3-1.1`. They need bf16, which is picked automatically.
+Only two images have been compared with the original so far, up to 1024 (see
+[docs/parity.md](docs/parity.md)).
 
 On an M4 Pro (48 GB), in fp16: about 10 min for the coarse mesh and 18 min for the 512 → 1024
 refine. The refine peaks at 8–14 GB; one model is in memory at a time.
@@ -65,7 +71,7 @@ Measured against the original PyTorch code (see [docs/parity.md](docs/parity.md)
 - **Every block** (DINOv3, each transformer block, the decoder, DINOv2, the VecShape DiT and
   decoder) matches in fp32 to a relative error of 1e-6 to 3e-5.
 - **The refine**, on 20 test images in fp16, 1024 output: Chamfer-L1 mean 4.7e-4, F@0.005 mean
-  0.9993, worst 0.9978. Almost all of that difference is sampling, not rounding: with identical
+  0.9993, worst 0.9979. Almost all of that difference is sampling, not rounding: with identical
   inputs to the 1024 stage, fp16 costs about 5e-6.
 - **The coarse stage** uses dense attention and its own surface grid instead of two parts of
   upstream VecShape that are under a more restrictive licence (see Licences). The coarse mesh

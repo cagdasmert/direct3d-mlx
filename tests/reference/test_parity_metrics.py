@@ -55,3 +55,18 @@ def test_identical_and_shifted_meshes() -> None:
     shifted = compare(v * 1.01, f, v, f, n=20_000, tau=0.005)  # radius 1 -> 1.01
     assert abs(shifted["chamfer_l1"] - 0.01) < 1e-3
     assert shifted["f_score"] < 0.05
+
+
+def test_point_to_mesh_measures_large_triangles_among_small_ones() -> None:
+    """Hole filling adds triangles hundreds of times larger than the rest. Their centroids are
+    far from most of their surface, so a nearest-centroid search alone misses them."""
+    n = 60
+    xy = np.stack(np.meshgrid(np.arange(n), np.arange(n), indexing="ij"), -1).reshape(-1, 2) * 1e-3
+    grid = np.concatenate([xy, np.full((len(xy), 1), 0.01)], axis=1)
+    a = (np.arange(n - 1)[:, None] * n + np.arange(n - 1)).ravel()
+    small = np.concatenate([np.stack([a, a + n, a + 1], 1), np.stack([a + 1, a + n, a + n + 1], 1)])
+    big = np.array([[0.0, 0.0, 0.0], [0.3, 0.0, 0.0], [0.0, 0.3, 0.0]])
+    vertices = np.concatenate([grid, big])
+    faces = np.concatenate([small, [[len(grid), len(grid) + 1, len(grid) + 2]]])
+    points = np.array([[0.02, 0.02, 0.0], [0.28, 0.01, 0.0], [0.03, 0.03, 0.002]])
+    np.testing.assert_allclose(point_to_mesh(points, vertices, faces), [0.0, 0.0, 0.002], atol=1e-9)

@@ -18,6 +18,7 @@ from direct3d_mlx.errors import (
     EmptyVolumeError,
     InputImageError,
     ModelDownloadError,
+    NonFiniteError,
     TokenBudgetError,
     WeightMismatchError,
 )
@@ -29,6 +30,7 @@ from direct3d_mlx.pipeline import (
     load_dinov2,
     load_image_encoder,
     load_vecshape,
+    model_dtype,
 )
 from direct3d_mlx.types import (
     CoarseResult,
@@ -47,6 +49,7 @@ __all__ = [
     "InputImageError",
     "MeshResult",
     "ModelDownloadError",
+    "NonFiniteError",
     "SamplingConfig",
     "StageConfig",
     "StageResult",
@@ -59,4 +62,5 @@ __all__ = [
     "load_dinov2",
     "load_image_encoder",
     "load_vecshape",
+    "model_dtype",
 ]

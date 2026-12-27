@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
+import shutil
 from dataclasses import asdict
 from pathlib import Path
 
@@ -19,7 +22,7 @@ from direct3d_mlx.core.dinov3 import DINOv3
 from direct3d_mlx.core.dit import SparseDiT
 from direct3d_mlx.core.shape_decoder import ShapeVAEDecoder
 from direct3d_mlx.core.vecset_dit import VecSetDiT
-from direct3d_mlx.errors import EmptyVolumeError
+from direct3d_mlx.errors import EmptyVolumeError, NonFiniteError, WeightMismatchError
 from direct3d_mlx.io.hub import denoiser_files
 from direct3d_mlx.io.images import read_rgba
 from direct3d_mlx.io.meshio import read_mesh
@@ -30,6 +33,7 @@ from direct3d_mlx.pipeline import (
     load_dinov2,
     load_image_encoder,
     load_vecshape,
+    model_dtype,
 )
 from direct3d_mlx.types import (
     DenoiserConfig,
@@ -96,6 +100,85 @@ def test_generate_runs_each_stage(dirs: tuple[Path, Path, Path, Path]) -> None:
     assert set(result.stages[0].seconds) == {"voxelize", "encode", "load", "sample", "mc"}
     assert result.faces is result.stages[-1].faces
     assert len(result.faces) and np.abs(result.vertices).max() <= 0.5
+
+
+def _with_index(model_dir: Path, dst: Path, index: dict[str, str]) -> Path:
+    """A copy of the tiny snapshot with a `model_index.json`."""
+    shutil.copytree(model_dir, dst)
+    (dst / "model_index.json").write_text(json.dumps(index))
+    return dst
+
+
+def test_model_dtype_follows_the_snapshot(tmp_path: Path) -> None:
+    assert model_dtype(tmp_path) == mx.float16  # no index, e.g. a hand-made dir
+    index = tmp_path / "model_index.json"
+    for content, want in (
+        ({}, mx.float16),  # Direct3D-V3 1.0 names none; upstream runs it in fp16
+        ({"inference_dtype": "bfloat16"}, mx.bfloat16),  # 1.1
+        ({"inference_dtype": "float32"}, mx.float32),
+    ):
+        index.write_text(json.dumps(content))
+        assert model_dtype(tmp_path) == want
+    index.write_text(json.dumps({"inference_dtype": "int4"}))
+    with pytest.raises(WeightMismatchError, match="int4"):
+        model_dtype(tmp_path)
+
+
+def test_generate_names_the_stage_and_precision_that_overflow(
+    dirs: tuple[Path, Path, Path, Path], tmp_path: Path
+) -> None:
+    model_dir, encoder_dir, image, coarse = dirs
+    big = _with_index(model_dir, tmp_path / "big", {"inference_dtype": "float16"})
+    path = big / "shape_transformers_32" / "model.safetensors"
+    tensors = mx.load(str(path))
+    assert isinstance(tensors, dict)
+    key = "decoder.input_proj.weight"
+    tensors[key] = mx.full(tensors[key].shape, 6e4)  # fits fp16, but not times a noise draw > 1.1
+    mx.save_safetensors(str(tmp_path / "w.safetensors"), tensors)
+    shutil.move(tmp_path / "w.safetensors", path)
+    vertices, faces = read_mesh(coarse)
+
+    def run(dtype: mx.Dtype | None) -> None:
+        generate(read_rgba(image), vertices, faces, model_dir=big, stages=(32,), seed=0,
+                 encoder=load_image_encoder(encoder_dir, dtype=mx.float32), max_tokens=10_000,
+                 dtype=dtype)  # fmt: skip
+
+    with pytest.raises(NonFiniteError, match=r"stage 32.*step 1 of 2.*float16.*bf16"):
+        run(None)  # the snapshot's own precision
+    with contextlib.suppress(EmptyVolumeError):  # random weights need not give a surface
+        run(mx.bfloat16)  # finite, which is the point
+
+
+@pytest.mark.parametrize(
+    ("index", "flags", "want"),
+    [
+        ({}, [], "float16"),
+        ({"inference_dtype": "bfloat16"}, [], "bfloat16"),
+        ({"inference_dtype": "bfloat16"}, ["--dtype", "fp32"], "float32"),
+    ],
+)
+def test_cli_uses_the_models_precision_unless_told(
+    dirs: tuple[Path, Path, Path, Path], tmp_path: Path, caplog: pytest.LogCaptureFixture,
+    index: dict[str, str], flags: list[str], want: str,
+) -> None:  # fmt: skip
+    model_dir, encoder_dir, image, coarse = dirs
+    model = _with_index(model_dir, tmp_path / "m", index)
+    argv = [str(image), "--coarse", str(coarse), "-o", str(tmp_path / "o.glb"), "--resolution",
+            "512", "--model-dir", str(model), "--encoder-dir", str(encoder_dir),
+            *flags]  # fmt: skip
+    with caplog.at_level(logging.INFO, logger="direct3d_mlx"):
+        assert main(argv) == 1  # stops at the missing 512 stage, after choosing the precision
+    assert f"refine: {want}" in caplog.messages
+
+
+def test_convert_keeps_the_models_precision(
+    dirs: tuple[Path, Path, Path, Path], tmp_path: Path
+) -> None:
+    model = _with_index(dirs[0], tmp_path / "m", {"inference_dtype": "bfloat16"})
+    assert main(["convert", str(model), str(tmp_path / "out")]) == 0
+    tensors = mx.load(str(tmp_path / "out" / "shape_transformers_32" / "model.safetensors"))
+    assert isinstance(tensors, dict)
+    assert all(v.dtype == mx.bfloat16 for v in tensors.values())
 
 
 def test_cli_reports_a_missing_stage(

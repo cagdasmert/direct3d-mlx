@@ -29,7 +29,7 @@ from direct3d_mlx.core.shape_decoder import ShapeVAEDecoder
 from direct3d_mlx.core.surface_grid import extract_surface, sample_field
 from direct3d_mlx.core.vecset_dit import VecSetDiT
 from direct3d_mlx.core.voxelize import mesh_patches
-from direct3d_mlx.errors import WeightMismatchError
+from direct3d_mlx.errors import NonFiniteError, WeightMismatchError
 from direct3d_mlx.io.weights import check_one_to_one, read_safetensors
 from direct3d_mlx.types import (
     CoarseResult,
@@ -47,6 +47,24 @@ log = logging.getLogger(__name__)
 
 NoiseFactory = Callable[[int, tuple[int, ...]], Iterator[mx.array]]
 """`(stage resolution, latent shape) -> draws`: initial latents, then one per sampling step."""
+
+
+INFERENCE_DTYPES = {"float16": mx.float16, "bfloat16": mx.bfloat16, "float32": mx.float32}
+
+
+def model_dtype(model_dir: Path) -> mx.Dtype:
+    """The precision a Direct3D-V3 snapshot asks for: `inference_dtype` in `model_index.json`.
+
+    1.1 needs bfloat16 (it overflows fp16). 1.0 names none and runs in fp16, as upstream does.
+    """
+    path = model_dir / "model_index.json"
+    name = json.loads(path.read_text()).get("inference_dtype") if path.exists() else None
+    if name is None:
+        return mx.float16
+    if name not in INFERENCE_DTYPES:
+        known = ", ".join(INFERENCE_DTYPES)
+        raise WeightMismatchError(f"{path}: unknown inference_dtype {name!r} (known: {known})")
+    return INFERENCE_DTYPES[name]
 
 
 def load_stage_config(stage_dir: Path) -> StageConfig:
@@ -229,16 +247,18 @@ def generate(
     stages: tuple[int, ...],
     max_tokens: int,
     seed: int,
-    dtype: mx.Dtype = mx.float16,
+    dtype: mx.Dtype | None = None,
     noise: NoiseFactory | None = None,
     on_step: Callable[[int, int, int], None] | None = None,
 ) -> MeshResult:
     """Refine a coarse mesh with the image, stage by stage (e.g. `(512, 1024)`).
 
     Each stage voxelises the previous stage's mesh, so only the coarse mesh's orientation has
-    to match the image. One denoiser is resident at a time. `noise` defaults to MLX draws seeded
+    to match the image. One denoiser is resident at a time, in `dtype` (default: the precision the
+    snapshot asks for, see `model_dtype`). `noise` defaults to MLX draws seeded
     with `seed + stage` (not the torch stream); `on_step(stage, step, steps)` reports progress.
     """
+    dtype = dtype or model_dtype(model_dir)
     results: list[StageResult] = []
     for stage in stages:
         stage_dir = model_dir / f"shape_transformers_{stage}"
@@ -281,13 +301,18 @@ def generate(
             return m(x, t, c, lay)
 
         t0 = time.perf_counter()
-        sdf = sample_x0(
-            denoise,
-            context,
-            draws,
-            sampling=config.sampling,
-            on_step=progress,
-        )
+        try:
+            sdf = sample_x0(
+                denoise,
+                context,
+                draws,
+                sampling=config.sampling,
+                on_step=progress,
+            )
+        except NonFiniteError as error:
+            hint = "; the model overflows fp16, use bf16 or fp32" if dtype == mx.float16 else ""
+            name = str(dtype).removeprefix("mlx.core.")
+            raise NonFiniteError(f"stage {stage}: {error} in {name}{hint}") from error
         sdf_np = np.array(sdf, dtype=np.float32)
         seconds["sample"] = time.perf_counter() - t0
         del model, denoise, sdf, context

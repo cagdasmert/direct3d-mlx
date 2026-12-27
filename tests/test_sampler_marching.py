@@ -10,7 +10,7 @@ import pytest
 from direct3d_mlx.core.marching import sparse_marching_cubes
 from direct3d_mlx.core.mc_cases import CASES
 from direct3d_mlx.core.sampler import guidance_at, mlx_noise, sample_x0, timesteps
-from direct3d_mlx.errors import EmptyVolumeError
+from direct3d_mlx.errors import EmptyVolumeError, NonFiniteError
 from direct3d_mlx.types import SamplingConfig
 
 SAMPLING = SamplingConfig(steps=4, guidance_scale=3.0, cfg_interval=(0.1, 0.9))
@@ -38,6 +38,21 @@ def test_sampler_mixes_guidance_and_noise() -> None:
     # last step: t_next = 1, so only the prediction survives: 0.1 + 3 (0.2 - 0.1), unclamped
     np.testing.assert_allclose(np.array(out), 0.4, rtol=1e-6)
     assert calls == [0.0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75]  # step 0 outside the window
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_sampler_stops_at_the_first_non_finite_prediction(bad: float) -> None:
+    def denoise(latents: mx.array, t: mx.array, _context: mx.array) -> mx.array:
+        out = mx.full(latents.shape, 0.1)
+        if float(t[0]) >= 0.5:
+            out[1, 0] = bad  # one value is enough; clamping would hide the infinity
+        return out
+
+    done: list[int] = []
+    with pytest.raises(NonFiniteError, match="step 3 of 4"):
+        sample_x0(denoise, mx.ones((1, 2, 2)), mlx_noise((3, 2), seed=0), sampling=SAMPLING,
+                  on_step=lambda i, _n: done.append(i))  # fmt: skip
+    assert done == [1, 2]
 
 
 def test_mlx_noise_is_seeded() -> None:

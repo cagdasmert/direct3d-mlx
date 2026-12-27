@@ -1,11 +1,11 @@
 """x0-prediction sampler. Port of upstream's `sample_x0`
 (`direct3d/schedulers/x0_prediction_sampler.py`).
 
-Depends on: numpy, mlx; `SamplingConfig` from types. The denoiser and the noise come in as
-arguments: `noise` yields the initial latents and then one draw per step, so a parity run can
-replay the reference's torch noise exactly. Upstream evaluates the unconditional branch on
-every step and mixes it in with weight 1 outside `cfg_interval`; this skips it there instead
-(the same value up to rounding, and three fewer denoiser calls at 15 steps).
+Depends on: numpy, mlx; `SamplingConfig` from types, `NonFiniteError` from errors. The denoiser and
+the noise come in as arguments: `noise` yields the initial latents and then one draw per step, so a
+parity run can replay the reference's torch noise exactly. Upstream evaluates the unconditional
+branch on every step and mixes it in with weight 1 outside `cfg_interval`; this skips it there
+instead (the same value up to rounding, and three fewer denoiser calls at 15 steps).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterator
 import mlx.core as mx
 import numpy as np
 
+from direct3d_mlx.errors import NonFiniteError
 from direct3d_mlx.types import SamplingConfig
 
 Denoiser = Callable[[mx.array, mx.array, mx.array], mx.array]
@@ -53,7 +54,11 @@ def sample_x0(
     sampling: SamplingConfig,
     on_step: Callable[[int, int], None] | None = None,
 ) -> mx.array:
-    """Run the sampler; returns the final SDF latents `[T, C]` (float32)."""
+    """Run the sampler; returns the final SDF latents `[T, C]` (float32).
+
+    Raises `NonFiniteError` at the first step whose prediction holds a NaN or an infinity:
+    clamping would hide the infinity, and a NaN spreads to every token on the next step.
+    """
     lo, hi = sampling.clamp_range
     if lo > hi:
         raise ValueError("clamp_range needs lower <= upper")
@@ -68,10 +73,13 @@ def sample_x0(
         if uncond is not None and scale != 1.0:
             x_uncond = denoise(latents, t_arr, uncond).astype(mx.float32)
             output = x_uncond + scale * (output - x_uncond)
+        finite = mx.all(mx.isfinite(output))
         output = mx.clip(output, lo, hi)
         keep = float(np.float32(1.0) - times[i + 1])  # float32 arithmetic, as upstream
         latents = output * t_next + keep * next(noise).astype(mx.float32)
-        mx.eval(latents)
+        mx.eval(latents, finite)
+        if not finite.item():
+            raise NonFiniteError(f"NaN or infinity at step {i + 1} of {sampling.steps}")
         if on_step is not None:
             on_step(i + 1, sampling.steps)
     return latents
