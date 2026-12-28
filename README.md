@@ -16,7 +16,7 @@ by this port in fp16; the refined mesh is shown before simplification.*
    diffusion transformer (50 steps), a VAE decoder and a surface grid.
 2. **Direct3D-V3** refines it: the coarse mesh is voxelised into sparse patches near its
    surface, and a sparse diffusion transformer conditioned on DINOv3 features denoises a signed
-   distance field per patch, at 512³ and then 1024³ (1536³ is supported but untested).
+   distance field per patch, at 512³ and then 1024³ (1536³ is optional, and checked on one image).
    Sparse marching cubes and hole filling give the final mesh. As upstream does, very large holes
    (needing an edge over 0.30 of the unit cube) are left open.
 
@@ -63,7 +63,8 @@ On the same 20 test images at 1024, against the original on the 1.1 weights: Cha
 6.0e-4, F@0.005 mean 0.9970, worst 0.9764. The 1.1 1536 stage and texture model are untested.
 
 On an M4 Pro (48 GB), in fp16: about 10 min for the coarse mesh and 18 min for the 512 → 1024
-refine. The refine peaks at 8–14 GB; one model is in memory at a time.
+refine. The refine peaks at 8–14 GB; one model is in memory at a time. `--resolution 1536` took
+62 min and 16 GB for the refine on the one image tried; images with more surface take longer.
 
 ## How close is it to the original?
 

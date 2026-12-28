@@ -378,7 +378,33 @@ stays open, while ours (2,613) still closes, with edges up to 0.2994. Input 2 th
 results don't change; the 1536 stage can need more. Input 11's 1.0 mesh takes 187,931 tokens at 1536
 and is shrunk to 176,802 to fit 180k (149,075 to fit 150k). One denoiser call at that size, 1.0
 weights in fp16 on the M4 Pro, took 204 s and peaked at 20.3 GB. A full 1536 stage makes 27 calls,
-so expect about 1.5 hours; none has been run yet. `--max-tokens` lowers the limit.
+so expect about 1.5 hours; no run that large has been done. `--max-tokens` lowers the limit.
+
+### The 1536 stage on one input (2026-12-28)
+
+Input 41 (a sailing ship), 1.0 weights, full 512 → 1024 → 1536 cascade with the reference's noise
+replayed; fp16 MLX against the fp32 torch reference, hole limit off.
+
+| Stage | Tokens (ours / reference) | Chamfer-L1 | F@0.005 |
+|---|---|---|---|
+| 512 | 9,695 / 9,695 | 8.7e-6 | 1.0000 |
+| 1024 | 43,585 / 43,602 | 4.7e-4 | 0.9989 |
+| 1536 | 102,325 / 102,037 | 9.8e-4 | 0.9972 |
+
+At 1536 this is just inside the bar set for 1024 (Chamfer-L1 ≤ 1e-3, F ≥ 0.95). One input does not
+show that others would be. Side by side, the two meshes show the same object with the same large
+shapes; small details such as ropes and carvings differ. Both have faint straight seams on smooth
+surfaces.
+
+**A small offset.** Our 1536 mesh sits (0.0009, 0.0007, 0.0008) from the reference, a little over
+one voxel, though the 1024 meshes line up to 1e-5. The cause is the cascade's recentring: the
+bounding boxes of the two 1024 meshes differ slightly at their thin tips. Applying only that
+recentring to the 1024 meshes gives (0.0009, 0.0007, 0.0008) too. With the offset removed, the 1536
+Chamfer-L1 is 7.4e-4 and F 0.9975.
+
+**Cost on the M4 Pro.** The refine took 62 min, 49 of them in the 1536 stage, and peaked at 15.7 GB.
+The reference took 112 min, but other work ran on the Mac during part of it, so that is not a clean
+speed comparison.
 
 ### Metric fix: large triangles
 

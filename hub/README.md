@@ -95,7 +95,10 @@ pieces were replaced:
 
 The voxelizer port is checked by a brute-force triangle–voxel test, not against the CUDA original.
 The hole filler gives the same triangles as the original code compiled for CPU. The coarse meshes come from VecShape
-run the same way. The 1536 stage weights load, but no full run or parity check has been done at 1536.
+run the same way.
+
+The 1536 stage was checked on one input (41), in fp16: Chamfer-L1 9.8e-4, F@0.005 0.9972. That
+refine took 62 min and peaked at 15.7 GB.
 
 Full tables: [docs/parity.md](https://github.com/cagdasmert/direct3d-mlx/blob/main/docs/parity.md).
 
