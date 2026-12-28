@@ -91,3 +91,17 @@ def test_case_table_matches_scikit_image() -> None:
     shape, encoded = lut.CASESCLASSIC
     want = np.frombuffer(base64.b64decode(encoded), dtype=np.int8).reshape(shape)
     np.testing.assert_array_equal(np.array(CASES, dtype=np.int8), want)
+
+
+def test_marching_cubes_leaves_large_holes_open_by_default() -> None:
+    sdf, coords = _sphere_patches(64, 8, 0.4)
+    kept = coords[:, 2] < 6  # cut the top off: one round hole about 0.6 across
+    kw = dict(resolution=64, patch_size=8, threshold=0.0)
+
+    def longest(limit: dict[str, float | None]) -> float:
+        v, f = sparse_marching_cubes(sdf[kept], coords[kept], **kw, **limit)  # type: ignore[arg-type]
+        t = v[f]
+        return float(np.linalg.norm(t - np.roll(t, 1, axis=1), axis=2).max())
+
+    assert longest({"max_hole_edge": None}) > 0.30  # filled across, as before
+    assert longest({}) < 0.05  # upstream's 0.30 limit

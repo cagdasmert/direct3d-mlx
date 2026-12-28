@@ -4,7 +4,8 @@ Depends on: numpy. Ports three upstream pieces:
 - `fill_holes_torch` (`direct3d/utils/fill_holes.py`): pick boundary edges, drop bad faces;
 - `build_boundary_loops1` (`fillhole.cpp`): walk directed boundary edges into loops;
 - `ear_clipping_batch_kernel` (`fillhole_kernel.cu`): triangulate each loop greedily by turning
-  angle, penalising diagonals that already exist as mesh edges.
+  angle, penalising diagonals that already exist as mesh edges, and leaving a loop open when it
+  cannot be closed with edges up to a given length.
 """
 
 from __future__ import annotations
@@ -91,20 +92,40 @@ def _angle_scores(
     return out
 
 
+def _within(a: np.ndarray, b: np.ndarray, limit: float) -> np.ndarray:
+    """Which segments `a[i]`-`b[i]` are at most `limit` long (float64, as the kernel)."""
+    d = a.astype(np.float64) - b
+    out: np.ndarray = (d * d).sum(1) <= limit * limit
+    return out
+
+
 def triangulate_loops(
-    loops: list[list[int]], vertices: np.ndarray, mesh_edges: np.ndarray
+    loops: list[list[int]],
+    vertices: np.ndarray,
+    mesh_edges: np.ndarray,
+    *,
+    max_edge_length: float | None = None,
 ) -> np.ndarray:
     """Ear-clip each loop. `mesh_edges` `(E, 2)` are existing undirected edges (diagonal penalty).
 
+    With `max_edge_length` (in vertex units), diagonals over it are never cut, and a loop with a
+    longer rim edge, or with no diagonal left to cut, gets no faces at all.
+
     Returns:
-        `(T, 3)` int32 new faces, loops in order, `len(loop) - 2` faces each.
+        `(T, 3)` int32 new faces, loops in order, `len(loop) - 2` faces for each closed loop.
     """
     existing = {(min(a, b), max(a, b)) for a, b in mesh_edges.tolist()}
     verts = vertices.astype(_F32)
     out: list[tuple[int, int, int]] = []
     for loop in loops:
         ring = list(loop)
-        normal = _loop_normal(verts[ring])
+        rim = verts[ring]
+        if max_edge_length is not None and not (
+            _within(rim, np.roll(rim, -1, axis=0), max_edge_length).all()
+        ):
+            continue
+        filled: list[tuple[int, int, int]] = []
+        normal = _loop_normal(rim)
         while len(ring) > 2:
             idx = np.asarray(ring)
             prev_i, next_i = np.roll(idx, 1), np.roll(idx, -1)
@@ -115,9 +136,16 @@ def triangulate_loops(
                 count=len(idx),
             )
             scores = scores + np.where(penalty, _F32(10.0), _F32(0.0))
+            if max_edge_length is not None:
+                allowed = _within(verts[prev_i], verts[next_i], max_edge_length)
+                if not allowed.any():
+                    break
+                scores = np.where(allowed, scores, _F32(np.inf))
             best = int(np.argmin(scores))  # first minimum, like the kernel's strict `<`
-            out.append((int(prev_i[best]), int(idx[best]), int(next_i[best])))
+            filled.append((int(prev_i[best]), int(idx[best]), int(next_i[best])))
             del ring[best]
+        else:
+            out.extend(filled)
     return np.asarray(out, dtype=np.int32).reshape(-1, 3)
 
 
@@ -130,12 +158,15 @@ def _group_edges(
     return edges, unique, counts, first
 
 
-def fill_holes(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
+def fill_holes(
+    vertices: np.ndarray, faces: np.ndarray, *, max_edge_length: float | None = None
+) -> np.ndarray:
     """Port of upstream `fill_holes_torch`: return faces with bad faces dropped and holes closed.
 
     Args:
         vertices: `(N, 3)` float.
         faces: `(M, 3)` integer.
+        max_edge_length: leave a hole open if closing it needs a longer edge (vertex units).
 
     Returns:
         `(M', 3)` int64 faces.
@@ -163,5 +194,7 @@ def fill_holes(vertices: np.ndarray, faces: np.ndarray) -> np.ndarray:
         return faces
     mesh_edges = np.stack((unique // num_vertices, unique % num_vertices), axis=1)
     loops = build_boundary_loops(boundary_edges)
-    filled = triangulate_loops(loops, np.asarray(vertices), mesh_edges)
+    filled = triangulate_loops(
+        loops, np.asarray(vertices), mesh_edges, max_edge_length=max_edge_length
+    )
     return np.concatenate((faces, filled.astype(np.int64))) if len(filled) else faces

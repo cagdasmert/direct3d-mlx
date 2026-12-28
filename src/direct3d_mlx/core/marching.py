@@ -116,11 +116,22 @@ def cells_to_mesh(
     return vertices / np.float32(resolution - 1) - np.float32(0.5), faces.reshape(-1, 3)
 
 
+MAX_HOLE_EDGE = 0.30
+"""Upstream's limit for filled holes, in units of the mesh cube's side (since 2026-12-25)."""
+
+
 def sparse_marching_cubes(
-    sdf: np.ndarray, coords: np.ndarray, *, resolution: int, patch_size: int, threshold: float
+    sdf: np.ndarray,
+    coords: np.ndarray,
+    *,
+    resolution: int,
+    patch_size: int,
+    threshold: float,
+    max_hole_edge: float | None = MAX_HOLE_EDGE,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Per-patch SDF `[T, patch**3]` at patch coords `[T, 3]` → watertight-ish mesh.
 
+    Holes that need an edge longer than `max_hole_edge` to close stay open; None closes all.
     Hole filling failures are logged and the unfilled mesh returned, as upstream does.
     """
     keys, values = sparse_samples(
@@ -129,7 +140,7 @@ def sparse_marching_cubes(
     cells, cases = surface_cells(keys, values, resolution)
     vertices, faces = cells_to_mesh(keys, values, cells, cases, resolution)
     try:
-        faces = fill_holes(vertices, faces)
+        faces = fill_holes(vertices, faces, max_edge_length=max_hole_edge)
     except (Direct3DError, RuntimeError, ValueError) as error:
         log.warning("hole filling failed: %s", error)
     return vertices, faces

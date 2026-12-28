@@ -214,6 +214,7 @@ def run_one(name: str, args: argparse.Namespace, encoder: object, model_dir: Pat
         max_tokens=meta["max_tokens"],
         seed=seed,
         dtype=DTYPES[args.dtype],
+        max_hole_edge=None,  # the vendored reference fills every hole
         noise=torch_noise(seed),
         on_step=lambda s, i, n: print(f"  {name} {s}: {i}/{n}", file=sys.stderr, flush=True),
     )

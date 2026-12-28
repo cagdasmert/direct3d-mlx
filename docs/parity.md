@@ -352,9 +352,33 @@ Two inputs stood out and were checked:
 **Speed.** bf16 MLX is 1.5× faster than the torch MPS fp32 reference end to end: 12 to 34 min per
 input, mean 22. Peak MLX memory 8.0–12.9 GB.
 
-Not covered: the 1.1 1536 stage, the albedo texture model, and two newer upstream behaviours this
-port and the vendored reference both lack: filled holes limited to edges of 0.30 or less, and a
-default token limit of 180k.
+Not covered: the 1.1 1536 stage and the albedo texture model.
+
+### Upstream's hole limit and 180k tokens (2026-12-28)
+
+Upstream's GitHub code (`9e5dbb7`, 2026-12-25) leaves a hole open if closing it needs an edge over
+0.30 (the mesh cube has side 1), and raises the default token limit from 150k to 180k. This port now
+does both. The vendored reference is the older code, which does neither, so `parity_run.py` turns
+the limit off and uses the reference's token limit. Every table in this file was made that way.
+
+**Checked against upstream's own code.** Its loop walk and fill kernel (`fillhole.cpp`,
+`fillhole_kernel.cu`) compile as plain C++ once the CUDA keywords are stubbed out. On the 20 reference
+1024 SDFs of 1.1, `core/holes.py` returns exactly the same triangles, with and without the limit.
+Built with fused multiply-adds, as a GPU may run it, the kernel often picks other triangles but fills
+the same holes.
+
+**What it changes here.** Of the 160 saved meshes (1.0 and 1.1, ours and the reference, 512 and
+1024), only the two of input 2 on 1.1 at 1024 have a filled edge over 0.30. Applying the limit to
+both shows how it acts near the threshold: the reference's largest hole (rim of 2,402 vertices)
+stays open, while ours (2,613) still closes, with edges up to 0.2994. Input 2 then scores Chamfer-L1
+1.1e-3 and F 0.980 instead of 8.9e-4 and 0.976, so its Chamfer goes just over the 1e-3 bar. The
+20-input mean becomes 6.1e-4.
+
+**The token limit** matters only above 150k tokens. The 20 inputs need at most 82k at 1024, so their
+results don't change; the 1536 stage can need more. Input 11's 1.0 mesh takes 187,931 tokens at 1536
+and is shrunk to 176,802 to fit 180k (149,075 to fit 150k). One denoiser call at that size, 1.0
+weights in fp16 on the M4 Pro, took 204 s and peaked at 20.3 GB. A full 1536 stage makes 27 calls,
+so expect about 1.5 hours; none has been run yet. `--max-tokens` lowers the limit.
 
 ### Metric fix: large triangles
 

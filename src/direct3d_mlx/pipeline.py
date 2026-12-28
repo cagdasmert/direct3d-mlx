@@ -23,7 +23,7 @@ from direct3d_mlx.core.dit import SparseDiT
 from direct3d_mlx.core.flow_sampler import sample_velocity
 from direct3d_mlx.core.image_prep import encoder_pixels, vecshape_pixels
 from direct3d_mlx.core.layers import TokenLayout, token_layout
-from direct3d_mlx.core.marching import sparse_marching_cubes
+from direct3d_mlx.core.marching import MAX_HOLE_EDGE, sparse_marching_cubes
 from direct3d_mlx.core.sampler import mlx_noise, sample_x0
 from direct3d_mlx.core.shape_decoder import ShapeVAEDecoder
 from direct3d_mlx.core.surface_grid import extract_surface, sample_field
@@ -248,6 +248,7 @@ def generate(
     max_tokens: int,
     seed: int,
     dtype: mx.Dtype | None = None,
+    max_hole_edge: float | None = MAX_HOLE_EDGE,
     noise: NoiseFactory | None = None,
     on_step: Callable[[int, int, int], None] | None = None,
 ) -> MeshResult:
@@ -257,6 +258,7 @@ def generate(
     to match the image. One denoiser is resident at a time, in `dtype` (default: the precision the
     snapshot asks for, see `model_dtype`). `noise` defaults to MLX draws seeded
     with `seed + stage` (not the torch stream); `on_step(stage, step, steps)` reports progress.
+    Holes needing an edge over `max_hole_edge` (the mesh cube has side 1) stay open; None fills all.
     """
     dtype = dtype or model_dtype(model_dir)
     results: list[StageResult] = []
@@ -326,6 +328,7 @@ def generate(
             resolution=stage,
             patch_size=cfg.patch_size,
             threshold=config.mc_threshold,
+            max_hole_edge=max_hole_edge,
         )
         seconds["mc"] = time.perf_counter() - t0
         results.append(StageResult(stage, len(coords), vertices, faces, seconds))

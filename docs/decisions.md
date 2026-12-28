@@ -8,7 +8,8 @@ CUDA-only pieces are replaced by shims: flash-attn → torch SDPA, `cudavoxelize
 
 **Cost of this choice:** the reference contains our own ports of the voxelizer and the hole filler,
 so those two can't be proven against the original. They are covered by independent unit tests
-instead: a brute-force SAT check, and meshes with known holes. Everything else (DINOv3, DiT,
+instead: a brute-force SAT check, and meshes with known holes. (Since 2026-12-28 the hole filler is
+also checked against upstream's own code built for CPU, see parity.md.) Everything else (DINOv3, DiT,
 decoder, sampler, marching cubes) runs as the original code, so its parity is real. The coarse
 meshes come from VecShape run on the Mac through the same shims (see D2). Parity doesn't depend on
 where the coarse mesh comes from.

@@ -144,6 +144,7 @@ def test_marching_cubes(ref: Any, res: str, threshold: float) -> None:
         resolution=int(res),
         patch_size=8,
         threshold=threshold,
+        max_hole_edge=None,  # the reference fills every hole
     )
     assert np.array_equal(f, ref[f"stage{res}/faces"])
     assert np.abs(v - ref[f"stage{res}/vertices"]).max() < 1e-6

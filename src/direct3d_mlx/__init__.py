@@ -8,7 +8,7 @@ Photo → mesh in Python (`rgba` is an `[H, W, 4]` uint8 cutout, model dirs are 
                          encoder=load_dinov2(dinov2_dir), seed=0)
     mesh = generate(rgba, coarse.vertices, coarse.faces, model_dir=direct3d_dir,
                     encoder=load_image_encoder(dinov3_dir), stages=(512, 1024),
-                    max_tokens=150_000, seed=0)
+                    max_tokens=180_000, seed=0)
 """
 
 from __future__ import annotations

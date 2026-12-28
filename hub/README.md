@@ -60,7 +60,7 @@ Other options:
 - `--dtype bf16`: runs in bf16 instead of fp16.
 - `--dtype fp32` with `DIRECT3D_MODEL=wushuang98/Direct3D-V3`: runs in full fp32 from the
   original weights.
-- `--max-tokens`: lowers the sparse token budget (default 150k).
+- `--max-tokens`: lowers the sparse token budget (default 180k).
 - `--target-faces 0`: keeps every face.
 
 Seeds draw MLX random numbers, so a given seed does not reproduce the original's mesh exactly.
@@ -74,10 +74,10 @@ distances from 500k samples per side; the F-score threshold is τ = 0.005.
 
 | Run | Stage | Chamfer-L1 | F@0.005 |
 |---|---|---|---|
-| fp32, input 2 | 512 | 1.8e-7 | 1.000000 |
-| fp32, input 2 | 1024 | 1.8e-6 | 1.000000 |
+| fp32, input 2 | 512 | 8.2e-9 | 1.000000 |
+| fp32, input 2 | 1024 | 9.8e-9 | 1.000000 |
 | fp16, 20 inputs | 512 | mean 1.1e-5 (worst 1.7e-5) | ≥ 0.9999 |
-| fp16, 20 inputs | 1024 | mean 4.7e-4 (worst 5.8e-4) | mean 0.9993 (worst 0.9978) |
+| fp16, 20 inputs | 1024 | mean 4.7e-4 (worst 5.8e-4) | mean 0.9993 (worst 0.9979) |
 
 Most of the fp16 error at 1024 is not fp16 rounding. The fp16 512 mesh differs from the reference
 by a tiny amount, and that adds or drops 3 to 62 of the 33k–81k tokens the 1024 stage gets. Each token's noise
@@ -93,8 +93,8 @@ pieces were replaced:
 - flash-attn by PyTorch SDPA;
 - the CUDA voxelizer and hole filler by the same NumPy ports this package uses.
 
-Those two ports are checked by their own unit tests (a brute-force triangle–voxel test, and
-meshes with known holes), not against the CUDA original. The coarse meshes come from VecShape
+The voxelizer port is checked by a brute-force triangle–voxel test, not against the CUDA original.
+The hole filler gives the same triangles as the original code compiled for CPU. The coarse meshes come from VecShape
 run the same way. The 1536 stage weights load, but no full run or parity check has been done at 1536.
 
 Full tables: [docs/parity.md](https://github.com/cagdasmert/direct3d-mlx/blob/main/docs/parity.md).

@@ -26,7 +26,7 @@ class Settings:
     vecshape_repo: str = DEFAULT_VECSHAPE_REPO
     coarse_encoder_repo: str = DEFAULT_COARSE_ENCODER_REPO
     resolution: int = 1024
-    max_tokens: int = 150_000
+    max_tokens: int = 180_000
     target_faces: int | None = 2_000_000
     seed: int = 2026
 

@@ -81,7 +81,8 @@ def test_marching_cubes_matches_upstream(threshold: float) -> None:
     sdf = (pos.norm(dim=-1) - 0.42 + 0.02 * torch.randn(pos.shape[:2], generator=g)).float()
     v_want, f_want = sparse_mc_infer(sdf, coords, 64, 8, mc_threshold=threshold)
     v, f = sparse_marching_cubes(
-        sdf.numpy(), coords.numpy(), resolution=64, patch_size=8, threshold=threshold
-    )
+        sdf.numpy(), coords.numpy(), resolution=64, patch_size=8, threshold=threshold,
+        max_hole_edge=None,  # the vendored version has no limit
+    )  # fmt: skip
     np.testing.assert_array_equal(f, f_want.numpy())
     np.testing.assert_array_equal(v, v_want.numpy())

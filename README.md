@@ -17,7 +17,8 @@ by this port in fp16; the refined mesh is shown before simplification.*
 2. **Direct3D-V3** refines it: the coarse mesh is voxelised into sparse patches near its
    surface, and a sparse diffusion transformer conditioned on DINOv3 features denoises a signed
    distance field per patch, at 512³ and then 1024³ (1536³ is supported but untested).
-   Sparse marching cubes and hole filling give the final mesh.
+   Sparse marching cubes and hole filling give the final mesh. As upstream does, very large holes
+   (needing an edge over 0.30 of the unit cube) are left open.
 
 ## Install
 
